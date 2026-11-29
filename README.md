@@ -1,28 +1,8 @@
 # ESP32 E-Paper Weather Display & Photo Frame
 
-This project displays weather information and photos on e-Paper displays (like Waveshare 5.65"/7.3" 7-color and reTerminal 1002 Spectra E6) connected to an ESP32. It fetches weather data from various providers (OpenWeatherMap, Open-Meteo, Meteomatics, Google Weather, SMHI, MET Norway, AQICN), generates an image with the forecast, applies advanced dithering, and uploads it to the ESP32 for display. Configuration is now managed through a convenient Web UI.
+This project generates high-contrast weather dashboards and dithered photos for multi-color e-Paper displays—such as the **Waveshare 5.65" / 7.3" 7-Color (ACeP)** modules and the **Seeed Studio reTerminal E1002 (Spectra E6)**—powered by an ESP32.
 
-## Features
-
-* Displays current weather conditions (temperature, icon, description).
-* Displays current Air Quality Index (AQI) if configured.
-* Shows a detailed hourly forecast graph (temperature, wind, rain).
-* Provides a multi-day forecast summary (icons, high/low temperatures, rain, wind, UV, daily AQI).
-* Supports multiple weather data providers (OpenWeatherMap, Open-Meteo, Meteomatics, Google Weather, SMHI, MET Norway, AQICN) via configuration.
-* **Mix and Match Data:** Optionally supplement data from the primary provider with specific parameters (like UV index, AQI) from other configured providers.
-* Selectable icon sources (OpenWeatherMap, Google, Meteomatics) for different parts of the display (current/daily vs. graph).
-* Caches weather data to reduce API calls.
-* Provider-specific caching: Cache is invalidated if the weather provider is changed.
-* Configurable cache lifetime.
-* Customizable graph appearance through configuration file.
-* Asynchronous data fetching for improved performance.
-* Optimized for 7-color e-Paper displays.
-* Configurable display details for current weather and daily forecast sections.
-* **Web UI:** Easy configuration of providers, display settings, and graph appearance through a browser.
-* **Photo Frame Mode:** Interleave weather forecasts with personal photos.
-* **Multiple Display Drivers:** Support for standard Waveshare 7-color displays and reTerminal E6 with strict hardware color mapping.
-* **Advanced Dithering:** Custom error diffusion and ordered dithering algorithms for optimal image quality on e-ink.
-* **MQTT & Home Assistant:** Integration for status reporting and control (reTerminal firmware).
+A Python **FastAPI** backend fetches data asynchronously from multiple weather and air-quality providers, renders a customizable forecast layout, applies e-ink-tuned color quantization and dithering, and delivers the final image either via an **HTTP pull endpoint** (`/image`, paired with MQTT/Home Assistant) or **direct HTTP push** to the ESP32. Everything is configured live through a built-in **Web UI**.
 
 <div align="center">
   <img src="images/weather.png" alt="Weather Display" />
@@ -32,137 +12,224 @@ This project displays weather information and photos on e-Paper displays (like W
   <img src="images/build.jpg" alt="Build" />
 </div>
 
+## Features
+
+### Weather & Forecast Rendering
+* **Current Conditions:** Displays current temperature, weather icon, and selectable details (`Feels Like`, `Humidity`, `Wind Speed`, `AQI` with dominant pollutant, and astronomical `Sunrise / Sunset` times).
+* **Built-in "Feels Like" Calculator:** Automatically computes apparent temperature using JAG/TI Wind Chill (with smooth 10–20 °C roll-off) and NOAA Rothfusz Heat Index when a provider does not supply `feels_like` natively (e.g., SMHI, MET Norway, Meteomatics).
+* **Advanced Hourly Forecast Graph (24h / 48h+):**
+  * Plot any combination of Temperature, Feels Like, Rain, Wind Speed, Wind Gusts, Humidity, Pressure, and UV Index.
+  * Dual-color lines (e.g., distinct colors above and below 0 °C), area fills, and shaded wind-to-gust bands.
+  * Linked Y-axes (e.g., locking `Feels Like` to the `Temperature` scale), auto-padded scaling with configurable padding %, or manual min/max bounds.
+  * Wind direction arrow overlays, weather icon overlays at configurable hour intervals, standard legends, and in-graph **Peak Value (High/Low)** callouts.
+* **5-Day Forecast Summary:** Shows daily high/low temperatures, precipitation, wind, UV index, and daily PM2.5 AQI, with customizable metric colors and optional **dual Day/Night icons** per day.
+* **Astronomical Day/Night Awareness:** Uses solar calculations (`astral`) for your coordinates to shade nighttime hours on the graph and select accurate day/night (`d`/`n`) weather symbols across timezones.
+
+### Weather Providers & Caching
+* **7 Supported Data Sources:** Open-Meteo, SMHI (with automatic direct `snow1g` v1 API fallback), MET Norway (`api.met.no`), OpenWeatherMap (One Call 3.0), Meteomatics, Google Weather API, and AQICN.
+* **Mix & Match Supplemental Data:** Combine a primary forecast provider with specific parameters (such as `uvi`, `aqi`, or `aqi_pm25_avg`) from one or more supplemental providers.
+* **Selectable Icon Packs:** Independently choose OpenWeatherMap, Google, or Meteomatics icons for the main/daily display vs. the hourly graph.
+* **Smart Caching:** Provider- and supplement-aware JSON caching with configurable cache duration and automatic fallback to cached data on transient API errors.
+
+### Web UI & Photo Frame Mode
+* **Live Auto-Saving Web Interface:** Configure providers, API keys, hardware profiles, display metrics, and graph styling in your browser. User overrides are saved automatically to `config/config.local.yaml` so your secrets stay separate from the base `config/config.yaml`.
+* **Interactive City Search:** Built-in city geocoding lookup (via Open-Meteo Geocoding) to resolve Latitude and Longitude without leaving the UI.
+* **Side-by-Side Live Preview:** Inspect both the raw RGB render and the quantized e-ink output, with a **Quick Dither Test** bar to compare dithering algorithms live without re-fetching weather data.
+* **Photo Frame Mode:** Switch between **Weather Station** and **Photo Frame** modes. Upload photos (`.jpg`, `.png`, `.bmp`, `.webp`), cycle through them in **Random** or **Sequential (A–Z)** order on a schedule, or push any uploaded photo to the screen immediately.
+* **In-Browser System Logs:** Collapsible log viewer in the Web UI that automatically expands and highlights warnings or errors.
+
+### Display Hardware, Dithering & Connectivity
+* **Hardware Profiles:** Pre-configured profiles for **reTerminal Spectra E6** (`800×480` with strict hardware palette mapping for crisp text), **Waveshare 7.3"** (`800×480`), **Waveshare 5.65"** (`600×448`), and **Generic** custom dimensions.
+* **9 Quantization & Dithering Modes:** `None (Nearest)`, `Floyd-Steinberg`, `Floyd-Steinberg (Redmean perceptual)`, Ordered (`Bayer 2×2`, `Bayer 4×4`), and Error Diffusion (`Stucki`, `Jarvis-Judice-Ninke`, `Burkes`, `Sierra-3`), paired with a **Saturation Boost** slider (`1.0×–4.0×`).
+* **Multiple Output Formats:** Serve `PNG`, uncompressed `8-bit BMP`, or `24-bit BMP` at `/image`.
+* **Flexible Scheduling & Home Assistant / MQTT Integration:** Built-in auto-update timer, server-side MQTT trigger topic, and reTerminal ESP32 firmware with **Home Assistant MQTT Auto-Discovery**, WiFi/status telemetry, DC Always-On mode, Battery Deep-Sleep mode, and a 24-hour refresh watchdog.
+
+---
+
 ## Hardware Requirements
 
-* ESP32 development board
-* Supported E-Paper Displays:
-    * Waveshare 5.65-inch or 7.3-inch 7-Color (F) display
-    * reTerminal 1002 Spectra E6
-* Jumper wires (if using bare Waveshare module)
+* ESP32 board (or integrated ESP32-S3 device such as the reTerminal E1002)
+* Supported Color E-Paper Displays:
+  * **Seeed Studio reTerminal E1002** (7.3" E Ink Spectra 6 / E6, `800×480`)
+  * **Waveshare 7.3-inch 7-Color (F)** e-Paper display (`800×480`)
+  * **Waveshare 5.65-inch 7-Color (F)** e-Paper display (`600×448`)
+* Jumper wires (when wiring a bare Waveshare panel to an ESP32 dev board)
 
-**Pin Connections (ESP32 to Waveshare e-Paper):**
+**Default Pin Connections (ESP32 to Waveshare e-Paper):**
 
-*   VCC  - 3V3
-*   GND  - GND
-*   DIN  - GPIO14
-*   CLK  - GPIO13
-*   CS   - GPIO15
-*   DC   - GPIO27
-*   RST  - GPIO26
-*   BUSY - GPIO25
+| e-Paper Pin | ESP32 Pin |
+| :--- | :--- |
+| VCC | 3V3 |
+| GND | GND |
+| DIN (MOSI) | GPIO 14 |
+| CLK (SCK) | GPIO 13 |
+| CS | GPIO 15 |
+| DC | GPIO 27 |
+| RST | GPIO 26 |
+| BUSY | GPIO 25 |
 
 <div align="center">
   <img src="images/circuit_image.jpg" alt="Wire Diagram" />
 </div>
 
+### Hardware Resources
+* [Waveshare 5.65" e-Paper Module (F) Wiki](https://www.waveshare.com/wiki/5.65inch_e-Paper_Module_(F)_Manual#Overview)
+* [Waveshare ESP32 Driver Board Example Code](https://files.waveshare.com/upload/5/50/E-Paper_ESP32_Driver_Board_Code.7z)
 
-## Software Requirements
-
-* Python 3.7 or higher (due to newer library features like `datetime.fromisoformat`)
-* Required Python packages (install with `pip install -r requirements.txt`):
-    * requests
-    * Pillow (PIL) 
-    * matplotlib
-    * pysmhi
-    * IPy
-    * aiohttp
-    * PyYAML (for YAML configuration)
-
-## Resources
-
-* [Waveshare E-Ink display](https://www.waveshare.com/wiki/5.65inch_e-Paper_Module_(F)_Manual#Overview)
-* [Waveshare FW for ESP32](https://files.waveshare.com/upload/5/50/E-Paper_ESP32_Driver_Board_Code.7z)
+---
 
 ## Setup
 
-1.  **Configure ESP32:**
-      *   You'll need to install the ESP32 Arduino core and the relevant e-Paper driver libraries.
-      *   Connect the wires as shown in the diagram above (for Waveshare displays).
-      *   Choose the appropriate firmware from the `esp32fw/` directory:
-          *   `esp32fw/waveshare_epd5in65f/`: For standard Waveshare HTTP upload.
-          *   `esp32fw/reterminal_1002/`: For reTerminal E6 with MQTT support.
-      *   For Waveshare, edit the `srvr.h` file to update your WiFi credentials:
-          ```c
-          const char *ssid = "your ssid";
-          const char *password = "your password";
-          ```
-      *   You also need to update the pin configuration in `epd.h` to match your wiring:
-          ```c
-          #define PIN_SPI_SCK  13
-          #define PIN_SPI_DIN  14
-          #define PIN_SPI_CS   15
-          #define PIN_SPI_BUSY 25 // Or your BUSY pin
-          #define PIN_SPI_RST  26 // Or your RST pin
-          #define PIN_SPI_DC   27 // Or your DC pin
-          ```
-      *   After these modifications, flash the firmware. This creates a web interface on the ESP32 that allows uploading images. Note the IP address assigned to your ESP32. The assigned IP address is printed in the Arduino IDE serial monitor. Navigate to the address and verify that the server is up and running.
+### 1. Run the Backend & Web UI
 
-2.  **Install Requirements:**
-    *   Open a terminal or command prompt in the project directory.
-    *   Run: `pip install -r requirements.txt`
+#### Option A: Docker Compose (Recommended)
 
-3.  **Run the Application & Configure via Web UI:**
-    *   Start the backend server using Uvicorn (FastAPI):
-        ```bash
-        uvicorn app.main:app --host 0.0.0.0 --port 8000
-        ```
-    *   Open your web browser and navigate to `http://localhost:8000`.
-    *   **Configuration is now entirely managed through the Web UI.** You no longer need to manually edit a `config.yaml` file.
-    *   Use the UI to:
-        *   Set your location (Latitude/Longitude).
-        *   Enter API keys for your chosen weather providers.
-        *   Select primary and supplemental weather providers.
-        *   Configure the ESP32 IP address or MQTT settings for image upload.
-        *   Customize the 24-hour forecast graph appearance, series, and colors.
-        *   Manage Photo Frame mode settings and upload photos.
+1. Edit `docker-compose.yaml` if you want to adjust your local timezone (`TZ`, default `Europe/Stockholm`). If you plan to use **Photo Frame** mode, you can also mount `./photos:/app/photos` so uploaded images persist across container rebuilds:
+   ```yaml
+   volumes:
+     - ./config:/app/config
+     - ./cache:/app/cache
+     - ./photos:/app/photos
+   ```
+2. Build and start the container:
+   ```bash
+   docker compose up -d --build
+   ```
+3. Open `http://localhost:8000` in your browser.
 
+#### Option B: Local Python Environment
+
+* **Python 3.9+** is required (for `zoneinfo` timezone support; Python 3.11+ recommended).
+* Install dependencies from `requirements.txt`:
+  ```bash
+  pip install -r requirements.txt
+  ```
+* Start the FastAPI server with Uvicorn:
+  ```bash
+  uvicorn app.main:app --host 0.0.0.0 --port 8000
+  ```
+* Open `http://localhost:8000` in your browser.
+
+---
+
+### 2. Flash the ESP32 Firmware
+
+Two Arduino sketches are provided under `esp32fw/` depending on your hardware and preferred delivery workflow:
+
+#### Workflow 1: HTTP Pull + MQTT (`esp32fw/reterminal_1002/`)
+Designed for the **reTerminal E1002 / GxEPD2 7-color panels**. Instead of running a web server on the ESP32, the device downloads the rendered BMP directly from the backend's `/image` endpoint.
+1. Install the **ESP32** Arduino core along with `GxEPD2`, `PubSubClient`, and `ArduinoJson`.
+2. Open `esp32fw/reterminal_1002/reterminal_1002_mqtt.ino` and configure:
+   * `POWER_MODE`: `MODE_DC` (always on, listens for MQTT commands, publishes Home Assistant discovery entities) or `MODE_BATTERY` (wakes from deep sleep on `UPDATE_INTERVAL_MS`, fetches `/image`, draws, and sleeps).
+   * `WIFI_SSID` / `WIFI_PASSWORD`
+   * `MQTT_SERVER`, `MQTT_PORT`, `MQTT_USER`, `MQTT_PASS` (for `MODE_DC`)
+   * `currentImageUrl`: Set to `http://<YOUR_SERVER_IP>:8000/image`
+   * Verify SPI pins and `GxEPD2_DRIVER_CLASS` match your panel.
+3. In the Web UI (**General** tab), set **Output** to `BMP 8-bit` (recommended) or `BMP 24-bit`, as the firmware streams uncompressed BMP files row-by-row.
+
+#### Workflow 2: Direct HTTP Push (`esp32fw/waveshare_epd5in65f/`)
+Designed for **Waveshare 5.65" (F)** and compatible modules running the Waveshare WiFi loader server.
+1. Open `esp32fw/waveshare_epd5in65f/Loader_esp32wf.ino`.
+2. Update your WiFi credentials in `srvr.h`:
+   ```c
+   const char *ssid = "your ssid";
+   const char *password = "your password";
+   ```
+3. Verify the SPI pin definitions in `epd.h` match your wiring:
+   ```c
+   #define PIN_SPI_SCK  13
+   #define PIN_SPI_DIN  14
+   #define PIN_SPI_CS   15
+   #define PIN_SPI_BUSY 25
+   #define PIN_SPI_RST  26
+   #define PIN_SPI_DC   27
+   ```
+4. Flash the sketch and check the Arduino Serial Monitor for the ESP32's IP address.
+5. In the Web UI (**General** tab), enable **Enable ESP Push** and enter the ESP32's IP address.
+
+---
+
+### 3. Configure via the Web UI
+
+Navigate to `http://localhost:8000` to configure your display:
+* **General Tab:** Switch between *Weather Station* and *Photo Frame* modes, select your hardware profile (`reTerminal Spectra E6`, `Waveshare 7.3"`, `Waveshare 5.65"`, or `Generic`), pick a dithering method, output format (`PNG`, `BMP 8-bit`, `BMP 24-bit`), saturation boost, auto-update interval, and ESP Push / MQTT settings.
+* **Weather Tab:** Pick your primary provider, enter API credentials if required, search for your city (or enter Latitude/Longitude manually), add supplemental providers (e.g., Open-Meteo for `uvi` or AQICN for `aqi`), choose `°C` or `°F`, toggle Sunrise/Sunset and Day/Night forecast icons, and customize daily forecast colors.
+* **Photos Tab:** Choose Random or Sequential photo order, upload/delete images, or click display on a specific photo to render it immediately.
+* **Advanced Graph Editor:** Toggle hourly series, customize colors/widths/fills, link axes, overlay wind direction arrows or weather symbols, and configure legends and day/night shading.
+
+> **Note:** All changes made in the Web UI are automatically saved to `config/config.local.yaml`, leaving the tracked `config/config.yaml` untouched as defaults. You can also override the base config path via the `CONFIG_PATH` environment variable.
+
+---
+
+## Endpoints & MQTT Reference
+
+### HTTP Endpoints
+| Endpoint | Method | Description |
+| :--- | :---: | :--- |
+| `/` | `GET` | Main Web UI dashboard, live previews, settings, and system logs. |
+| `/image` | `GET` | Serves the latest dithered image (`PNG` or `BMP`) with `no-cache` headers for ESP32 pull clients. |
+| `/image/source` | `GET` | Serves the latest pre-dithered RGB source PNG for previewing. |
+| `/image/dithered` | `GET` | Serves the latest quantized/dithered preview image. |
+| `/trigger_now` | `POST` | Immediately generates a new weather/photo image (and pushes to ESP32 if push is enabled). |
+
+### MQTT Topics
+| Topic | Component | Payload / Purpose |
+| :--- | :--- | :--- |
+| `weather_display/update` | Backend Server | Any message triggers the backend to regenerate the display image. |
+| `weather_display/control` | `reterminal_1002` FW | Send `{"command":"update"}` (optional `"url":"..."`) to trigger an immediate HTTP download & screen refresh. |
+| `weather_display/status` | `reterminal_1002` FW | Publishes JSON telemetry (`ip`, `rssi`, `status`, `last_success_sec`, `failure_mode`). Auto-discovered by Home Assistant. |
+
+---
 
 ## Weather Provider Parameter Support
 
-This table summarizes the weather parameters supported by each provider. Note that availability may vary based on location and specific API plans. This reflects a hypothetical, comprehensive dataset; actual support should be verified by testing and consulting provider documentation.
-| Parameter     | open-meteo | openweathermap | meteomatics | google | smhi | metno | aqicn |
-| --------------- | :--------: | :------------: | :----------: | :----: | :-----------: | :---: | :----: |
-| `temp`          |     ✅      |       ✅        |      ✅       |   ✅   |      ✅       |  ✅   |   ❌   |
-| `feels_like`    |     ✅      |       ✅        |      ✅       |   ✅   |      ❌       |  ❌   |   ❌   |
-| `humidity`      |     ✅      |       ✅        |      ✅       |   ✅   |      ✅       |  ✅   |   ❌   |
-| `uvi`           |     ✅      |       ✅        |      ✅       |   ✅   |      ❌       |  ✅   |   ❌   |
-| `wind_speed`    |     ✅      |       ✅        |      ✅       |   ✅   |      ✅       |  ✅   |   ❌   |
-| `wind_gust`     |     ✅      |       ✅        |      ✅       |   ✅   |      ✅       |  ✅   |   ❌   |
-| `wind_deg`      |     ✅      |       ✅        |      ✅       |   ✅   |      ✅       |  ✅   |   ❌   |
-| `rain`          |     ✅      |       ✅        |      ✅       |   ✅   |      ✅       |  ✅   |   ❌   |
-| `snow`          |     ✅      |       ✅        |      ✅       |   ✅   |      ✅       |  ✅   |   ❌   |
-| `weather`       |     ✅      |       ✅        |      ✅       |   ✅   |      ✅       |  ✅   |   ❌   |
-| `hourly`        |     ✅      |       ✅        |      ✅       |   ✅   |      ✅       |  ✅   |   ❌   |
-| `daily`         |     ✅      |       ✅        |      ✅       |   ✅   |      ✅       |  ✅   |   ❌   |
-| `alerts`        |     ❌      |       ✅        |      ✅       |   ✅   |      ✅       |  ❌   |   ❌   |
-| `precipitation` |     ✅      |       ✅        |      ✅       |   ✅   |      ✅       |  ✅   |   ❌   |
-| `summary`       |     ✅      |       ✅        |      ✅       |   ✅   |      ✅       |  ✅   |   ❌   |
-| `aqi` (current) |     ❌      |       ❌        |      ❌       |   ❌   |      ❌       |  ❌   |   ✅   |
-| `aqi` (daily)   |     ❌      |       ❌        |      ❌       |   ❌   |      ❌       |  ❌   |   ✅   |
+The table below reflects the parameters **implemented and parsed** by each provider module in this project:
 
+| Parameter / Feature | `open-meteo` | `smhi` | `metno` | `openweathermap` | `meteomatics` | `google` | `aqicn` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Credentials Required** | Free (None) | Free (None) | Free (None) | API Key (One Call 3.0) | User / Pass | API Key | Free Token |
+| `temp` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| `feels_like` | ✅ | ✅\* | ✅\* | ✅ | ✅\* | ✅ | ❌ |
+| `humidity` | ✅ | ✅ | ✅ | ✅ | ❌\*\* | ✅ | ❌ |
+| `pressure` | ✅ | ✅ | ✅ | ✅ | ❌\*\* | ✅ | ❌ |
+| `uvi` | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| `wind_speed` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| `wind_gust` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| `wind_deg` | ✅ | ✅ | ✅ | ✅ | ❌\*\* | ✅ | ❌ |
+| `rain` / `precipitation` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| `snow` | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ❌ |
+| `aqi` (current) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
+| `aqi_pm25_avg` (daily) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
 
-## Customization
+*\* Calculated automatically from temperature, wind speed, and humidity using Wind Chill / Heat Index (`calculate_feels_like`).*  
+*\*\* The Meteomatics integration targets the 10-parameter Basic plan and uses placeholder defaults for humidity, pressure, and wind direction—pair with a supplemental provider if needed.*  
+*➖ Included in total precipitation (`rain`) rather than separated into snow.*
 
-*   **Web UI:** Almost all customization (Providers, Displayed Details, Graph Colors, etc.) is now done directly through the Web UI.
-*   **Font:** Change the `font_path` variables in the backend code to use different TrueType fonts.
-*   **Display:** Adjust the image processing and upload code in `backend/upload.py` or `backend/display_drivers.py` to support different e-Paper display models or upload methods.
+> **Tip:** A great zero-cost Nordic/European setup is **SMHI** (or **MET Norway** globally) as the primary provider, supplemented with **Open-Meteo** for `uvi` and **AQICN** for `aqi` and `aqi_pm25_avg`.
+
+---
+
+## Customization & Development
+
+* **Fonts:** `backend/image_generator.py` uses `Arial` on Windows and `Liberation Sans` (`fonts-liberation`) on Linux/Docker. Update `font_path` and `bold_font_path` in `generate_weather_image()` to use custom TrueType fonts.
+* **Display Drivers & Palettes:** Add or tune hardware color palettes and dithering kernels in `backend/dither.py` and `backend/display_drivers.py`.
+* **Running Tests:** Unit and rendering tests are located in `test/`:
+  ```bash
+  python -m unittest discover -s test
+  ```
 
 ## Troubleshooting
 
-*   **Display Issues:** Double-check the wiring between the ESP32 and the e-Paper display. Ensure the correct firmware is flashed and running.
-*   **Network Errors:** Verify your ESP32 is connected to your WiFi network. Confirm the ESP32 IP address in the Web UI matches the ESP32's actual IP address. Check firewall settings if applicable.
-*   **API Errors:**
-    *   Verify the API key/credentials in the Web UI for your selected weather providers are correct and active.
-    *   Check the script output for specific error messages from the provider (e.g., 401 Unauthorized, 403 Forbidden, 429 Rate Limit).
-    *   Consult the documentation for your chosen weather provider regarding API limits and potential costs (especially Google Weather).
-    *   Check the status page of the weather provider if errors persist.
-*   **Icon Issues:** Ensure the `icon_provider_display` and `icon_provider_graph` settings are correct. If icons are missing, check the script output for warnings about unmapped conditions or download errors. Clear the `icon_cache` directory if you suspect corrupted icons.
-*   **`AttributeError: 'FreeTypeFont' object has no attribute 'getsize'`:** You are likely using Pillow 10.0.0 or newer. Ensure `create_weather_info.py` uses `font.getlength(text)` instead of `font.getsize(text)[0]` for calculating text width.
+* **Check System Logs First:** Expand the **System Logs** card at the bottom of the Web UI—it surfaces provider HTTP errors (401/403/429), config issues, and image generation errors directly in the browser.
+* **reTerminal / GxEPD2 Not Drawing Image:** Ensure **Output** in the General tab is set to `BMP 8-bit` or `BMP 24-bit` (not `PNG`), and verify `http://<SERVER_IP>:8000/image` is reachable from the ESP32's subnet.
+* **Wrong Local Time on Graph / Sunrise-Sunset:** In Docker, verify the `TZ` environment variable in `docker-compose.yaml` matches your timezone (e.g., `TZ=Europe/Stockholm` or `TZ=America/New_York`). Locally, ensure `tzdata` is installed (`pip install -r requirements.txt`).
+* **Missing or Corrupted Weather Icons:** Delete the cached icons inside `cache/icon_cache/` and click **Update Now** in the Web UI to re-download them.
+* **API Errors:** Double-check API keys in the **Weather** tab (OpenWeatherMap requires an active *One Call API 3.0* subscription; Google Weather API requires billing enabled on Google Cloud and may incur usage costs).
 
 ## Contributing
 
-Contributions are welcome! Feel free to submit pull requests for bug fixes, new features, or improvements.
+Contributions are welcome! Feel free to open issues or submit pull requests for bug fixes, new providers, display drivers, or UI improvements.
 
 ## License
 
-This project is licensed under the MIT License - see the LICENSE file for details.
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
