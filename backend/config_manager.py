@@ -2,6 +2,7 @@ import os
 import yaml
 import logging
 from weather_graph_defaults import GRAPH_SERIES_DEFAULTS
+from daily_strip_defaults import DEFAULT_STRIP_COLORS
 
 logger = logging.getLogger("ConfigManager")
 
@@ -102,6 +103,8 @@ class ConfigManager:
         
         for k in ['daily_color_text', 'daily_color_rain', 'daily_color_wind', 'daily_color_uvi']:
             form_data.pop(k, None)
+
+        self._apply_strip_form(form_data)
 
         # 4. Graph Series Parsing
         current_graph_cfg = self.data.get('graph_24h_forecast_config', {})
@@ -297,6 +300,35 @@ class ConfigManager:
 
         clean_updates = {k: v for k, v in form_data.items() if v is not None}
         self.save_local(clean_updates)
+
+    STRIP_FLAG_FIELDS = ['show_graph', 'show_band', 'show_grid', 'show_axis_labels', 'show_rain', 'show_rain_labels', 'show_wind']
+
+    def _apply_strip_form(self, form_data):
+        """Folds the strip_* form fields into the nested daily_forecast_strip config."""
+        strip_keys = [k for k in form_data if k.startswith('strip_')]
+        if 'strip_form_present' not in form_data:
+            for k in strip_keys: form_data.pop(k, None)
+            return  # form did not contain the strip section: keep the stored settings
+
+        strip = dict(self.data.get('daily_forecast_strip') or {})
+        colors = dict(strip.get('colors') or {})
+        for name in DEFAULT_STRIP_COLORS:
+            if form_data.get(f'strip_color_{name}'):
+                colors[name] = form_data[f'strip_color_{name}']
+        strip['colors'] = colors
+
+        for flag in self.STRIP_FLAG_FIELDS:  # unchecked checkboxes are absent from the form
+            strip[flag] = form_data.get(f'strip_{flag}') == 'true'
+        for key, cast in (('line_width', float), ('band_alpha', float), ('wind_line_width', float), ('icon_size', int), ('rain_full_scale_mm', float)):
+            raw = form_data.get(f'strip_{key}')
+            if raw == '' and key == 'rain_full_scale_mm':
+                strip.pop(key, None)  # blank = follow the main graph's rain axis
+            elif raw not in (None, ''):
+                try: strip[key] = cast(raw)
+                except ValueError as e: logger.error(f"Invalid strip setting {key}={raw!r}: {e}")
+
+        form_data['daily_forecast_strip'] = strip
+        for k in strip_keys: form_data.pop(k, None)
 
     def save_local(self, updates):
         try:

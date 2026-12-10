@@ -167,6 +167,14 @@ function addSuppProvider() {
     </div>
 </div>
 
+<div class="mb-2">
+    <label class="form-label small fw-bold">Daily Forecast Style</label>
+    <select class="form-select form-select-sm" name="daily_forecast_style">
+        <option value="classic" {% if config.get('daily_forecast_style', 'classic') == 'classic' %}selected{% endif %}>Classic (icons + details)</option>
+        <option value="strip" {% if config.get('daily_forecast_style') == 'strip' %}selected{% endif %}>Strip (day panels + temperature graph)</option>
+    </select>
+</div>
+
 <h6 class="text-muted border-bottom pb-1 mb-2 mt-4 small text-uppercase">Daily Forecast Colors</h6>
 <div class="row g-2">
     <div class="col-6 col-md-3">
@@ -184,5 +192,56 @@ function addSuppProvider() {
     <div class="col-6 col-md-3">
         <label class="form-label small mb-0">UV</label>
         <input type="color" class="form-control form-control-sm p-1" name="daily_color_uvi" value="{{ config.get('daily_forecast_colors', {}).get('orange', '#FF8C00') }}">
+    </div>
+</div>
+
+{% set strip = config.get('daily_forecast_strip', {}) %}
+{% set strip_colors = strip.get('colors', {}) %}
+{% set strip_labels = {
+    'bg_odd': 'Panel (odd days)', 'bg_even': 'Panel (even days)', 'separator': 'Separator', 'text': 'Text',
+    'line_positive': 'Line above 0', 'line_negative': 'Line below 0', 'zero_line': 'Zero line',
+    'grid': 'Grid / labels', 'band': 'Min/max area', 'rain': 'Rain bars', 'wind': 'Wind'} %}
+<input type="hidden" name="strip_form_present" value="1">
+<h6 class="text-muted border-bottom pb-1 mb-2 mt-4 small text-uppercase">
+    <a class="text-decoration-none text-muted" data-bs-toggle="collapse" href="#stripOptions" role="button">Strip Style Options <i class="bi bi-chevron-down"></i></a>
+</h6>
+<div class="collapse" id="stripOptions">
+    <div class="row g-2 mb-2">
+        {% for key, label in strip_labels.items() %}
+        <div class="col-6 col-md-4">
+            <label class="form-label small mb-0">{{ label }}</label>
+            <input type="color" class="form-control form-control-sm p-1" name="strip_color_{{ key }}" value="{{ strip_colors.get(key, strip_defaults.colors[key]) }}">
+        </div>
+        {% endfor %}
+    </div>
+    <div class="d-flex flex-wrap gap-2 mb-2">
+        {% for flag, label in [('show_graph', 'Temperature graph'), ('show_band', 'Min/max area'), ('show_grid', 'Grid lines'), ('show_axis_labels', 'Axis labels'), ('show_rain', 'Rain bars'), ('show_rain_labels', 'Rain mm labels'), ('show_wind', 'Wind graph')] %}
+        <div class="form-check form-check-inline small m-0">
+            <input class="form-check-input" type="checkbox" name="strip_{{ flag }}" value="true" id="strip_{{ flag }}" {% if strip.get(flag, strip_defaults[flag]) %}checked{% endif %}>
+            <label class="form-check-label" for="strip_{{ flag }}">{{ label }}</label>
+        </div>
+        {% endfor %}
+    </div>
+    <div class="row g-2">
+        <div class="col-4">
+            <label class="form-label small mb-0">Line width</label>
+            <input type="number" step="0.5" min="1" class="form-control form-control-sm" name="strip_line_width" value="{{ strip.get('line_width', strip_defaults.line_width) }}">
+        </div>
+        <div class="col-4">
+            <label class="form-label small mb-0">Area opacity (0-1)</label>
+            <input type="number" step="0.05" min="0" max="1" class="form-control form-control-sm" name="strip_band_alpha" value="{{ strip.get('band_alpha', strip_defaults.band_alpha) }}">
+        </div>
+        <div class="col-4">
+            <label class="form-label small mb-0">Wind line width</label>
+            <input type="number" step="0.5" min="0.5" class="form-control form-control-sm" name="strip_wind_line_width" value="{{ strip.get('wind_line_width', strip_defaults.wind_line_width) }}">
+        </div>
+        <div class="col-4">
+            <label class="form-label small mb-0">Icon size (px)</label>
+            <input type="number" min="16" class="form-control form-control-sm" name="strip_icon_size" value="{{ strip.get('icon_size', strip_defaults.icon_size) }}">
+        </div>
+        <div class="col-4">
+            <label class="form-label small mb-0">Rain max (mm)</label>
+            <input type="number" step="0.5" min="0.5" class="form-control form-control-sm" name="strip_rain_full_scale_mm" placeholder="main graph" value="{{ strip.get('rain_full_scale_mm') or '' }}">
+        </div>
     </div>
 </div>

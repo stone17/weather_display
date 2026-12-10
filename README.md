@@ -23,6 +23,7 @@ A Python **FastAPI** backend fetches data asynchronously from multiple weather a
   * Linked Y-axes (e.g., locking `Feels Like` to the `Temperature` scale), auto-padded scaling with configurable padding %, or manual min/max bounds.
   * Wind direction arrow overlays, weather icon overlays at configurable hour intervals, standard legends, and in-graph **Peak Value (High/Low)** callouts.
 * **5-Day Forecast Summary:** Shows daily high/low temperatures, precipitation, wind, UV index, and daily PM2.5 AQI, with customizable metric colors and optional **dual Day/Night icons** per day.
+* **Strip Forecast Style:** Optionally render the 5-day forecast as alternating coloured day panels (day, icon, low \| high) with a continuous temperature curve (green above 0, blue below), a shaded min/max area and rain bars underneath. Every colour is configurable in the Weather tab (`daily_forecast_style: strip`, `daily_forecast_strip`). The curve is derived from the daily min/max values.
 * **Astronomical Day/Night Awareness:** Uses solar calculations (`astral`) for your coordinates to shade nighttime hours on the graph and select accurate day/night (`d`/`n`) weather symbols across timezones.
 
 ### Weather Providers & Caching

@@ -58,6 +58,33 @@ daily_forecast_display_details:
 - wind
 - uvi
 daily_forecast_day_night: false
+# classic = icons + detail lines, strip = coloured day panels with a temperature graph
+daily_forecast_style: classic
+daily_forecast_strip:
+  show_graph: true
+  show_grid: true
+  show_axis_labels: true
+  show_band: true
+  band_alpha: 0.35
+  show_rain: true
+  show_rain_labels: true
+  show_wind: true
+  wind_line_width: 1.5
+  line_width: 3
+  icon_size: 56
+  # rain_full_scale_mm: 10  # optional; default follows the rain axis max of the main graph
+  colors:
+    bg_odd: '#33405c'
+    bg_even: '#1b2745'
+    separator: '#0b1020'
+    text: '#ffffff'
+    line_positive: '#3cc83c'
+    line_negative: '#6ec8f0'
+    zero_line: '#c8cfe0'
+    grid: '#6b7690'
+    band: '#a0a8b8'
+    rain: '#6af0f0'
+    wind: '#f2b84b'
 cache_duration_minutes: 10
 graph_24h_forecast_config:
   base_font_size: 12

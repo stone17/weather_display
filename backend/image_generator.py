@@ -21,6 +21,7 @@ from matplotlib.offsetbox import OffsetImage, AnnotationBbox
 from datetime import datetime, timedelta, timezone
 
 from icon_handling import download_and_cache_icon
+from daily_strip_renderer import DailyStripRenderer
 import sun_utils
 
 # Global variable for image
@@ -796,6 +797,23 @@ def create_daily_forecast_display(weather_data_daily, temperature_unit_pref, pro
             current_detail_y_pos += detail_line_height
 
 
+def create_daily_strip_display(weather_data_daily, project_root_path, icon_provider_preference, app_config, fonts, icon_cache_path=None):
+    """Strip style daily forecast: coloured day panels with a temperature curve underneath."""
+    global image_canvas, draw_context
+    if not weather_data_daily:
+        return
+
+    margin = 5
+    strip_y = int(image_canvas.height * 0.58)
+    DailyStripRenderer(
+        image_canvas, draw_context, app_config, fonts, project_root_path,
+        icon_provider_preference, icon_cache_path=icon_cache_path
+    ).render(
+        weather_data_daily, margin, strip_y,
+        image_canvas.width - 2 * margin, image_canvas.height - strip_y - margin
+    )
+
+
 def generate_weather_image(weather_data, output_path, app_config, project_root_path, icon_cache_path=None, color_palette=None):
     global image_canvas, draw_context
     
@@ -922,11 +940,17 @@ def generate_weather_image(weather_data, output_path, app_config, project_root_p
     ) 
 
     # --- Daily Forecast ---
-    create_daily_forecast_display(
-        weather_data.daily, weather_data.temperature_unit, 
-        project_root_path, display_icon_provider_pref, app_config,
-        fonts, colors, icon_cache_path=icon_cache_path
-    )
+    if app_config.get('daily_forecast_style', 'classic') == 'strip':
+        create_daily_strip_display(
+            weather_data.daily, project_root_path, display_icon_provider_pref,
+            app_config, fonts, icon_cache_path=icon_cache_path
+        )
+    else:
+        create_daily_forecast_display(
+            weather_data.daily, weather_data.temperature_unit,
+            project_root_path, display_icon_provider_pref, app_config,
+            fonts, colors, icon_cache_path=icon_cache_path
+        )
 
     # --- FIX: Only save if path is provided ---
     if output_path:

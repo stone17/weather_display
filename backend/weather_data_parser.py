@@ -367,6 +367,7 @@ class WeatherData:
             entry['temp_min'] = day_data.temp_min
             entry['rain'] = day_data.rain
             entry['wind_speed'] = day_data.wind_speed
+            entry['wind_gust'] = getattr(day_data, 'wind_gust', None)
             entry['uvi'] = day_data.uvi
             entry['aqi_pm25_avg'] = getattr(day_data, 'aqi_pm25_avg', None) # Add this line
             # Other non-numerical fields from DailyDataPoint can be added if needed for display

@@ -36,6 +36,7 @@ from create_weather_info import WeatherService
 from dither import DitherProcessor
 from display_manager import DisplayOrchestrator
 from config_manager import ConfigManager
+from daily_strip_defaults import DEFAULT_STRIP_CONFIG
 
 # --- LOGGING SETUP ---
 logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)s] %(message)s')
@@ -202,7 +203,8 @@ async def home(request: Request):
             "last_update": last_upd, "mqtt_status": mqtt_handler.connected, "message": msg,
             "photos": photos, "active_graph_series": active_series,
             "recent_logs": list(memory_log_handler.logs),
-            "has_errors": has_errors
+            "has_errors": has_errors,
+            "strip_defaults": DEFAULT_STRIP_CONFIG
         }
     )
 
