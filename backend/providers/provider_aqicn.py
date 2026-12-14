@@ -5,12 +5,15 @@ from datetime import datetime, timezone # Ensure datetime and timezone are impor
 import aiohttp
 from typing import Optional, Dict, Any
 
-from weather_provider_base import WeatherProvider, HourlyDataPoint, DailyDataPoint # For type hinting if needed
+from weather_provider_base import WeatherProvider, DailyDataPoint
+import logging
+
+logger = logging.getLogger(__name__)
 
 def transform_aqicn_data(raw_json_data: Dict[str, Any], lat: float, lon: float) -> Optional[Dict[str, Any]]:
     """Transforms raw AQICN API response to the standardized format."""
     if not raw_json_data or raw_json_data.get("status") != "ok" or "data" not in raw_json_data:
-        print(f"Error: Invalid or unsuccessful data received from AQICN: {raw_json_data.get('status')}")
+        logger.error(f"Error: Invalid or unsuccessful data received from AQICN: {raw_json_data.get('status')}")
         return None
 
     api_data = raw_json_data["data"]
@@ -68,7 +71,7 @@ def transform_aqicn_data(raw_json_data: Dict[str, Any], lat: float, lon: float) 
                     )
                     daily_forecasts_transformed.append(daily_point)
                 except ValueError as e:
-                    print(f"Warning: Could not parse AQICN forecast day string '{day_str}': {e}")
+                    logger.warning(f"Warning: Could not parse AQICN forecast day string '{day_str}': {e}")
 
     transformed_data['daily'] = daily_forecasts_transformed
     return transformed_data
@@ -85,28 +88,24 @@ class AQICNProvider(WeatherProvider):
 
     async def _fetch_from_api(self) -> Optional[Dict[str, Any]]:
         """Fetches data from AQICN API."""
-        print(f"Fetching data from {self.provider_name}...")
+        logger.info(f"Fetching data from {self.provider_name}...")
         # Geolocalized feed: https://aqicn.org/json-api/doc/#api-Geolocalized_Feed-GetGeolocFeed
         url = f"https://api.waqi.info/feed/geo:{self.lat};{self.lon}/?token={self.api_key}"
 
         async with aiohttp.ClientSession() as session:
-            response_obj = None # To store response for logging in case of JSON error
             try:
                 async with session.get(url, timeout=30) as response:
-                    response_obj = response
                     response.raise_for_status()
-                    print(f"{self.provider_name} data fetched successfully.")
+                    logger.info(f"{self.provider_name} data fetched successfully.")
                     raw_data = await response.json()
                     return transform_aqicn_data(raw_data, self.lat, self.lon)
             except aiohttp.ClientError as e:
-                print(f"Error fetching {self.provider_name} data: {e} (URL: {url})")
-                if response_obj: print(f"Response Body: {await response_obj.text()}")
+                logger.error(f"Error fetching {self.provider_name} data: {e}")
                 return None
             except json.JSONDecodeError as e:
-                print(f"Error parsing {self.provider_name} JSON data: {e}")
-                if response_obj: print(f"Response Text: {await response_obj.text()}")
+                logger.error(f"Error parsing {self.provider_name} JSON data: {e}")
                 return None
             except Exception as e:
-                print(f"An unexpected error occurred during {self.provider_name} fetch: {e}")
-                traceback.print_exc()
+                logger.error(f"An unexpected error occurred during {self.provider_name} fetch: {e}")
+                logger.debug(traceback.format_exc())
                 return None

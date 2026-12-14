@@ -4,7 +4,6 @@ import tempfile
 import unittest
 
 import yaml
-from jinja2 import Environment, FileSystemLoader
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BACKEND_DIR = os.path.join(PROJECT_ROOT, "backend")
@@ -12,7 +11,7 @@ if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
 from config_manager import ConfigManager
-from daily_strip_defaults import DEFAULT_STRIP_COLORS, DEFAULT_STRIP_CONFIG
+from daily_strip_defaults import DEFAULT_STRIP_COLORS
 
 
 class TestStripConfigPersistence(unittest.TestCase):
@@ -29,6 +28,7 @@ class TestStripConfigPersistence(unittest.TestCase):
 
     def test_strip_form_is_saved_as_nested_config(self):
         self.cfg.update_from_form({
+            "weather_form_present": "1",
             "daily_forecast_style": "strip",
             "strip_form_present": "1",
             "strip_color_bg_odd": "#112233",
@@ -37,6 +37,8 @@ class TestStripConfigPersistence(unittest.TestCase):
             "strip_show_rain": "true",
             "strip_line_width": "2.5",
             "strip_band_alpha": "0.5",
+            "strip_rain_alpha": "0.6",
+            "strip_use_hourly_data": "true",
             "strip_show_band": "true",
             "strip_color_band": "#778899",
             "strip_icon_size": "48",
@@ -51,6 +53,9 @@ class TestStripConfigPersistence(unittest.TestCase):
         self.assertEqual(strip["line_width"], 2.5)
         self.assertEqual(strip["band_alpha"], 0.5)
         self.assertTrue(strip["show_band"])
+        self.assertEqual(strip["rain_alpha"], 0.6)
+        self.assertTrue(strip["use_hourly_data"])
+        self.assertFalse(strip["auto_contrast"])
         self.assertEqual(strip["colors"]["band"], "#778899")
         self.assertEqual(strip["icon_size"], 48)
         self.assertFalse([k for k in data if k.startswith("strip_")])
@@ -76,24 +81,30 @@ class TestStripConfigPersistence(unittest.TestCase):
         self.assertNotIn("line_width", self.saved()["daily_forecast_strip"])
 
 
-class TestWeatherTabTemplate(unittest.TestCase):
-    def render(self, config):
-        env = Environment(loader=FileSystemLoader(os.path.join(PROJECT_ROOT, "app", "templates")))
-        return env.get_template("partials/tab_weather.html").render(
-            config=config, providers=["smhi"], strip_defaults=DEFAULT_STRIP_CONFIG)
+class TestWeatherViewTemplate(unittest.TestCase):
+    """The strip settings rendered in the real page (what the browser would post back)."""
+
+    def form(self, local_config=None):
+        from fastapi.testclient import TestClient
+        from helpers import extract_form, make_project
+        from app.main import create_app
+        root = make_project(local_config=local_config)
+        app = create_app({"project_root": root, "config": os.path.join(root, "config", "config.yaml")})
+        with TestClient(app) as client:
+            return extract_form(client.get("/").text)
 
     def test_defaults_rendered_for_every_color(self):
-        html = self.render({})
+        form = self.form({"daily_forecast_strip": {}})
         for name, value in DEFAULT_STRIP_COLORS.items():
-            self.assertIn(f'name="strip_color_{name}" value="{value}"', html)
-        self.assertIn('<option value="classic" selected>', html)
+            self.assertEqual(form[f"strip_color_{name}"].lower(), value.lower())
+        self.assertEqual(form["daily_forecast_style"], "classic")
 
     def test_saved_values_rendered(self):
-        html = self.render({"daily_forecast_style": "strip",
-                            "daily_forecast_strip": {"colors": {"bg_odd": "#123456"}, "show_rain": False}})
-        self.assertIn('<option value="strip" selected>', html)
-        self.assertIn('name="strip_color_bg_odd" value="#123456"', html)
-        self.assertNotIn('id="strip_show_rain" checked', html.replace('\n', ' ').replace('  ', ' '))
+        form = self.form({"daily_forecast_style": "strip",
+                          "daily_forecast_strip": {"colors": {"bg_odd": "#123456"}, "show_rain": False}})
+        self.assertEqual(form["daily_forecast_style"], "strip")
+        self.assertEqual(form["strip_color_bg_odd"], "#123456")
+        self.assertNotIn("strip_show_rain", form)
 
 
 if __name__ == "__main__":

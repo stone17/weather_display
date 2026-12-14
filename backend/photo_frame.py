@@ -26,7 +26,8 @@ class PhotoFrameGenerator:
                 with open(self.state_file, 'r') as f:
                     state = json.load(f)
                     current_index = state.get('last_index', -1)
-            except: pass
+            except (OSError, ValueError) as e:
+                logger.warning(f"Could not read photo frame state {self.state_file}: {e}")
 
         if sort_mode == "random":
             next_index = random.randint(0, total_files - 1)
@@ -34,9 +35,11 @@ class PhotoFrameGenerator:
             next_index = (current_index + 1) % total_files
             
         try:
+            os.makedirs(os.path.dirname(self.state_file), exist_ok=True)
             with open(self.state_file, 'w') as f:
                 json.dump({'last_index': next_index}, f)
-        except: pass
+        except OSError as e:
+            logger.warning(f"Could not save photo frame state {self.state_file}: {e}")
         
         return next_index
 

@@ -1,0 +1,22 @@
+<div class="supp-row" data-supp-row>
+    <div class="supp-row-head">
+        <select class="form-select form-select-sm" name="supp_provider_{{ idx }}" data-supp-provider aria-label="Supplemental provider">
+            <option value="">— Select provider —</option>
+            {% for p in providers %}
+            <option value="{{ p.id }}" {% if supp.get('provider_name') == p.id %}selected{% endif %}>{{ p.label }}</option>
+            {% endfor %}
+        </select>
+        <button type="button" class="btn btn-sm btn-icon" data-action="remove-supp" title="Remove provider" aria-label="Remove provider">
+            <i class="bi bi-x-lg"></i>
+        </button>
+    </div>
+    <div class="check-row">
+        {% set s_params = supp.get('parameters') or [] %}
+        {% for p in supplemental_params %}
+        <label class="form-check form-check-inline small m-0">
+            <input class="form-check-input" type="checkbox" name="supp_params_{{ idx }}" value="{{ p }}" {% if p in s_params %}checked{% endif %}>
+            <span class="form-check-label">{{ p }}</span>
+        </label>
+        {% endfor %}
+    </div>
+</div>

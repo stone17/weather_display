@@ -12,5 +12,7 @@ services:
       - ./config:/app/config
       # Mount the cache folder (for generated images)
       - ./cache:/app/cache
+      # Mount the photo library (photo frame mode uploads)
+      - ./photos:/app/photos
       # Optional: Mount backend if you want to edit code live
       # - ./backend:/app/backend

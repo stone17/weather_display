@@ -1,6 +1,7 @@
 requests
 Pillow
 matplotlib
+numpy
 pysmhi
 aiohttp
 PyYAML
@@ -10,5 +11,5 @@ fastapi
 uvicorn
 jinja2
 python-multipart
-paho-mqtt
+paho-mqtt>=2.0
 tzdata

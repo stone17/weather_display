@@ -1,46 +1,32 @@
-# Display Dimensions
+# Base configuration. Settings changed in the web UI are written to config.local.yaml
+# (or $USER_CONFIG_PATH) and override the values below.
+
+display_mode: weather            # weather | photo
+
+# Hardware profile: spectra_e6 | waveshare_73 | waveshare_565 | generic
+# display_width/height are only used by the generic profile.
+hardware_profile: generic
 display_width: 600
 display_height: 448
+dithering_method: floyd_steinberg
+saturation_boost: 1.5
+output_format: png               # png | bmp8 | bmp24 (reTerminal firmware needs bmp8/bmp24)
+update_interval_minutes: 0       # 0 = manual updates only
 
-# Hardware Profile (generic or spectra_e6)
-hardware: generic
-
+# Location (London) and a provider that works worldwide without an API key
 latitude: 51.5074
 longitude: -0.1278
-server_ip: 192.168.1.18
-weather_provider: smhi
-icon_provider_display: openweathermap
+weather_provider: metno          # metno | open-meteo | smhi | openweathermap | meteomatics | google
+icon_provider_display: openweathermap   # icon pack: openweathermap | google | meteomatics
 icon_provider_graph: meteomatics
 temperature_unit: C
-icon_provider_list:
-- openweathermap
-- google
-- meteomatics
 supplemental_providers:
 - provider_name: open-meteo
   parameters:
   - uvi
-- provider_name: AQICN
-  parameters:
-  - aqi
-  - aqi_pm25_avg
-provider_list:
-- open-meteo
-- openweathermap
-- meteomatics
-- google
-- smhi
-- metno
-parameter_list:
-- temp
-- feels_like
-- humidity
-- uvi
-- wind_speed
-- wind_deg
-- wind_gust
-- rain
-- snow
+# Add AQICN for air quality once you have a token (aqicn_api_token below):
+# - provider_name: aqicn
+#   parameters: [aqi, aqi_pm25_avg]
 google_api_key: YOUR_GOOGLE_API_KEY_HERE
 openweathermap_api_key: YOUR_OPENWEATHERMAP_API_KEY_HERE
 meteomatics_username: YOUR_METEOMATICS_USERNAME_HERE
@@ -51,7 +37,6 @@ current_weather_display_details:
 - feels_like
 - humidity
 - wind_speed
-- aqi
 daily_forecast_display_details:
 - temp
 - rain
@@ -65,8 +50,11 @@ daily_forecast_strip:
   show_grid: true
   show_axis_labels: true
   show_band: true
+  use_hourly_data: true
+  auto_contrast: true
   band_alpha: 0.35
   show_rain: true
+  rain_alpha: 0.8
   show_rain_labels: true
   show_wind: true
   wind_line_width: 1.5
@@ -279,6 +267,10 @@ icon_configs:
     openweathermap_scale_factor: 1.0
     meteomatics_scale_factor: 1.0
     default_scale_factor: 1.0
+photo_sort_order: random
+enable_server_push: false
+server_ip: 192.168.1.18
+enable_mqtt: false
 mqtt_broker: 192.168.0.111
 mqtt_port: 1883
 mqtt_user: homeassistant

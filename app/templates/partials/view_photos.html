@@ -1,0 +1,58 @@
+<input type="hidden" name="photo_form_present" value="1">
+<div class="view-header">
+    <h1 class="view-title">Photo Frame</h1>
+    <p class="view-subtitle">Upload photos and show them on the panel.</p>
+</div>
+
+<div class="info-banner" id="photoModeBanner" {% if config.get('display_mode') == 'photo' %}hidden{% endif %}>
+    <i class="bi bi-info-circle"></i>
+    <span>The display is in <strong>weather station</strong> mode; scheduled updates will not show photos.</span>
+    <button type="button" class="btn btn-sm btn-outline-primary" data-action="switch-to-photo">Switch to photo frame</button>
+</div>
+
+<div class="card-grid card-grid-2">
+    <div class="panel">
+        <div class="panel-header"><span><i class="bi bi-cloud-upload"></i> Upload</span></div>
+        <div class="panel-body">
+            <label class="dropzone" id="photoDropzone" for="photoInput">
+                <i class="bi bi-images"></i>
+                <span>Drop images here or <u>browse</u></span>
+                <small class="hint">JPG, PNG, BMP or WebP · max 25 MB each</small>
+                <input type="file" id="photoInput" accept=".jpg,.jpeg,.png,.bmp,.webp,image/*" multiple hidden data-autosave-ignore>
+            </label>
+            <div class="upload-progress" id="uploadProgress" hidden>
+                <div class="progress" role="progressbar" aria-label="Upload progress"><div class="progress-bar" style="width:0%"></div></div>
+            </div>
+        </div>
+    </div>
+    <div class="panel">
+        <div class="panel-header"><span><i class="bi bi-shuffle"></i> Rotation</span></div>
+        <div class="panel-body">
+            <label class="form-label" for="photoSortOrder">Order</label>
+            <select class="form-select form-select-sm" name="photo_sort_order" id="photoSortOrder">
+                <option value="random" {% if config.get('photo_sort_order', 'random') == 'random' %}selected{% endif %}>Random</option>
+                <option value="alphabetical" {% if config.get('photo_sort_order') == 'alphabetical' %}selected{% endif %}>Sequential (A–Z)</option>
+            </select>
+            <p class="hint">A new photo is shown on every automatic update.</p>
+        </div>
+    </div>
+</div>
+
+<div class="panel">
+    <div class="panel-header"><span><i class="bi bi-grid-3x3-gap"></i> Library <span class="badge text-bg-light" id="photoCount">{{ photos | length }}</span></span></div>
+    <div class="panel-body">
+        <div class="photo-grid" id="photoGrid">
+            {% for photo in photos %}
+            <div class="photo-card" data-photo="{{ photo.name }}">
+                <img src="/photos/{{ photo.name | urlencode }}" alt="{{ photo.name }}" loading="lazy">
+                <div class="photo-meta" title="{{ photo.name }}">{{ photo.name }}</div>
+                <div class="photo-actions">
+                    <button type="button" class="btn btn-sm btn-outline-primary" data-action="display-photo"><i class="bi bi-display"></i> Show</button>
+                    <button type="button" class="btn btn-sm btn-outline-danger" data-action="delete-photo" aria-label="Delete {{ photo.name }}"><i class="bi bi-trash"></i></button>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        <p class="preview-empty" id="photoEmpty" {% if photos %}hidden{% endif %}>No photos uploaded yet.</p>
+    </div>
+</div>

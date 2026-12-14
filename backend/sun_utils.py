@@ -1,6 +1,10 @@
 import datetime
+import logging
+
 from astral import LocationInfo
 from astral.sun import sun, elevation
+
+logger = logging.getLogger(__name__)
 
 def is_daylight(dt, lat, lon):
     """
@@ -40,10 +44,12 @@ def is_daylight(dt, lat, lon):
         if s_next['sunrise'] <= dt_utc < s_next['sunset']:
             return True
         return False
-    except Exception:
+    except ValueError as e:  # polar day/night: the sun never rises or sets
+        logger.debug(f"Sunrise/sunset undefined at {lat},{lon} on {dt_utc.date()}: {e}")
         try:
             return elevation(city.observer, dt_utc) > -0.833
-        except Exception:
+        except ValueError as e2:
+            logger.warning(f"Could not compute sun elevation at {lat},{lon}: {e2}")
             return None
 
 def get_sunrise_sunset_times(lat, lon, target_date=None, tzinfo=None):
@@ -62,7 +68,8 @@ def get_sunrise_sunset_times(lat, lon, target_date=None, tzinfo=None):
             sunrise = sunrise.astimezone(tzinfo)
             sunset = sunset.astimezone(tzinfo)
         return sunrise.strftime('%H:%M'), sunset.strftime('%H:%M')
-    except Exception:
+    except ValueError as e:  # polar day/night
+        logger.debug(f"No sunrise/sunset at {lat},{lon} on {target_date}: {e}")
         return None, None
 
 def get_night_intervals(lat, lon, start_dt, end_dt, mode="civil_twilight"):
@@ -92,7 +99,7 @@ def get_night_intervals(lat, lon, start_dt, end_dt, mode="civil_twilight"):
             
             if interval_start < end_dt and interval_end > start_dt:
                 intervals.append((max(interval_start, start_dt), min(interval_end, end_dt)))
-        except Exception:
-            pass
+        except ValueError as e:  # polar day/night: no sunset/sunrise on this date
+            logger.debug(f"No night interval for {current_date} at {lat},{lon}: {e}")
         current_date += datetime.timedelta(days=1)
     return intervals

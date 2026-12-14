@@ -1,8 +1,10 @@
 # weather_data_parser.py
 from datetime import datetime, timezone, timedelta
-from typing import Union, Dict, Any
 import sun_utils
 from weather_provider_base import calculate_feels_like
+import logging
+
+logger = logging.getLogger(__name__)
 
 class WeatherData:
     """
@@ -145,7 +147,7 @@ class WeatherData:
                 import zoneinfo
                 return zoneinfo.ZoneInfo(tz_name)
             except Exception as e:
-                print(f"Warning: Could not load timezone {tz_name} (tzdata missing?). Fallback to local/offset.")
+                logger.warning(f"Could not load timezone {tz_name} ({e}); falling back to offset/local time.")
                 
         if tz_offset is not None:
             return timezone(timedelta(seconds=tz_offset))
@@ -291,6 +293,7 @@ class WeatherData:
                 'temp': h_temp,
                 'feels_like': h_feels,
                 'humidity': h_hum,
+                'pressure': h_data.get('pressure') if is_dict else getattr(h_data, 'pressure', None),
                 'uvi': h_data.get('uvi') if is_dict else getattr(h_data, 'uvi', None),
                 'wind_speed': h_wind,
                 'wind_deg': h_data.get('wind_deg') if is_dict else getattr(h_data, 'wind_deg', None),
@@ -312,6 +315,8 @@ class WeatherData:
             entry = {}
             dt_val = day_data.dt # day_data is DailyDataPoint
             entry['day_name'] = datetime.fromtimestamp(dt_val).strftime('%a') if dt_val else '???'
+            # Providers stamp a day with its local calendar date at 00:00 UTC (OWM: local noon)
+            entry['date'] = datetime.fromtimestamp(dt_val, tz=timezone.utc).date() if dt_val else None
 
             # Expecting OWM icon code directly from day_data.weather_icon
             is_day_dict = isinstance(day_data, dict)

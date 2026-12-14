@@ -1,7 +1,11 @@
+import logging
+
 import numpy as np
 from PIL import Image, ImageEnhance
 from enum import Enum
 from typing import List, Tuple, Union
+
+logger = logging.getLogger(__name__)
 
 # --- HARDWARE PALETTE DEFINITIONS (Source of Truth) ---
 PALETTE_ACEP_7_RGB_modified = [
@@ -72,9 +76,9 @@ class DitherProcessor:
     def _find_closest_palette_index_vectorized(self, pixel_array: np.ndarray) -> np.ndarray:
         """Fast numpy-based nearest color finding."""
         pixels = pixel_array[:, :, np.newaxis, :]  # (H, W, 1, 3)
-        palette = self._palette_np[np.newaxis, np.newaxis, :, :]  # (1, 1, 7, 3)
+        palette = self._palette_np[np.newaxis, np.newaxis, :, :]  # (1, 1, N, 3)
         diff = pixels - palette
-        dist_sq = np.sum(diff**2, axis=3)  # (H, W, 7)
+        dist_sq = np.sum(diff**2, axis=3)  # (H, W, N)
         return np.argmin(dist_sq, axis=2).astype(np.uint8)
 
     def _apply_ordered_dither(self, img: Image.Image, matrix_size: int) -> Image.Image:
@@ -237,7 +241,7 @@ class DitherProcessor:
 
     def process(self, img: Image.Image, method: Union[DitherMethod, str] = DitherMethod.FLOYD_STEINBERG, saturation_boost: float = 1.0) -> Image.Image:
         """
-        Quantizes the image to the 7-color palette using the specified method.
+        Quantizes the image to this processor's palette using the specified method.
         Accepts strings (from web config) or DitherMethod Enums.
         """
         # Handle string input from config
@@ -245,6 +249,7 @@ class DitherProcessor:
             try:
                 method = DitherMethod(method.lower())
             except ValueError:
+                logger.warning(f"Unknown dithering method '{method}', using Floyd-Steinberg.")
                 method = DitherMethod.FLOYD_STEINBERG
 
         if img.mode != "RGB":

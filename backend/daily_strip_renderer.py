@@ -2,17 +2,21 @@
 icon, low | high) with a continuous temperature curve and rain bars running
 underneath all panels.
 
-The curve is derived from the daily min/max values (providers only deliver ~48h
-of hourly data, which is not enough for a multi-day outlook): the daily minimum
-is placed in the early morning and the maximum in the afternoon, joined by a
-smooth cosine interpolation. Rain bars and the wind line use the same axis ranges
+The curve uses the real hourly temperatures where available (providers deliver
+~48h) and continues with a curve derived from the daily min/max (see
+daily_strip_curve). Rain bars and the wind line use the same axis ranges
 as the main hourly graph (graph_24h_forecast_config series).
 """
 import math
-from PIL import Image, ImageColor, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
+from daily_strip_colors import adapt_color, parse_color
+from daily_strip_curve import TemperatureCurve, interpolate as _interpolate
 from daily_strip_defaults import DEFAULT_STRIP_COLORS, DEFAULT_STRIP_CONFIG
 from icon_handling import download_and_cache_icon
+import logging
+
+logger = logging.getLogger(__name__)
 
 try:
     from PIL.Image import Resampling
@@ -20,25 +24,19 @@ try:
 except ImportError:
     LANCZOS_FILTER = Image.LANCZOS
 
-MIN_HOUR_FRACTION = 0.25   # daily minimum sits at ~06:00
-MAX_HOUR_FRACTION = 0.625  # daily maximum sits at ~15:00
 SUPERSAMPLE = 3            # anti-aliasing factor for the graph layer
 SEPARATOR_WIDTH = 1
 DEFAULT_RAIN_CEILING_MM = 10.0
 DEFAULT_WIND_RANGE = (0.0, 25.0)
-RAIN_LABEL_HEIGHT = 12
+RAIN_LABEL_HEIGHT = 14
+GRAPH_INSET = 5           # px kept free above/below the temperature and wind lines
+TITLE_HEIGHT = 22
+TEMPS_HEIGHT = 20
+LABEL_FONT_SIZE = 12
+MIN_TEXT_CONTRAST = 4.5
+MIN_LINE_CONTRAST = 3.0
+MIN_BAND_CONTRAST = 1.35
 WIND_GUST_ALPHA = 80
-
-
-def parse_color(value, fallback='#000000'):
-    """Accepts '#rrggbb', CSS/PIL colour names or RGB(A) tuples/lists."""
-    if isinstance(value, (tuple, list)) and len(value) >= 3:
-        return tuple(int(c) for c in value[:3])
-    try:
-        return ImageColor.getrgb(str(value))[:3]
-    except (ValueError, TypeError) as e:
-        print(f"Warning: invalid strip colour {value!r} ({e}); using {fallback}")
-        return ImageColor.getrgb(fallback)[:3]
 
 
 def nice_step(span, target_lines=4):
@@ -51,61 +49,6 @@ def nice_step(span, target_lines=4):
         if raw <= factor * magnitude:
             return factor * magnitude
     return 10 * magnitude
-
-
-def _interpolate(keypoints, pos):
-    """Cosine interpolation through sorted (position, value) key points; flat outside them."""
-    if not keypoints:
-        return None
-    if pos <= keypoints[0][0]:
-        return keypoints[0][1]
-    if pos >= keypoints[-1][0]:
-        return keypoints[-1][1]
-    for (p0, v0), (p1, v1) in zip(keypoints, keypoints[1:]):
-        if p0 <= pos <= p1:
-            frac = (pos - p0) / (p1 - p0) if p1 > p0 else 0.0
-            eased = (1 - math.cos(frac * math.pi)) / 2
-            return v0 + (v1 - v0) * eased
-    return keypoints[-1][1]
-
-
-class TemperatureCurve:
-    """Smooth temperature curve over `day_count` equally wide day slots (0..1 per day)."""
-
-    def __init__(self, daily):
-        self.day_count = len(daily)
-        self.min_points = []  # (position in "days", daily minimum)
-        self.max_points = []  # (position in "days", daily maximum)
-        for i, day in enumerate(daily):
-            t_min, t_max = day.get('temp_min'), day.get('temp_max')
-            if t_min is not None:
-                self.min_points.append((i + MIN_HOUR_FRACTION, float(t_min)))
-            if t_max is not None:
-                self.max_points.append((i + MAX_HOUR_FRACTION, float(t_max)))
-        self.keypoints = sorted(self.min_points + self.max_points, key=lambda p: p[0])
-
-    @property
-    def values(self):
-        return [v for _, v in self.keypoints]
-
-    def value_at(self, pos):
-        """Temperature at `pos` (in days); flat before the first / after the last key point."""
-        return _interpolate(self.keypoints, pos)
-
-    def band_at(self, pos):
-        """(low, high) envelope: smooth line through the daily minima / maxima, never excluding the curve."""
-        value = self.value_at(pos)
-        if value is None:
-            return None
-        low = _interpolate(self.min_points, pos)
-        high = _interpolate(self.max_points, pos)
-        low = value if low is None else min(low, value)
-        high = value if high is None else max(high, value)
-        return low, high
-
-    def sample(self, samples_per_day):
-        n = max(2, self.day_count * samples_per_day)
-        return [(self.day_count * i / (n - 1), self.value_at(self.day_count * i / (n - 1))) for i in range(n)]
 
 
 class DailyStripRenderer:
@@ -125,8 +68,35 @@ class DailyStripRenderer:
         raw_colors = {**DEFAULT_STRIP_COLORS, **(user_cfg.get('colors') or {})}
         self.colors = {k: parse_color(v, DEFAULT_STRIP_COLORS[k]) for k, v in raw_colors.items()
                        if k in DEFAULT_STRIP_COLORS}
+        self.rain_label_color = self.colors['rain']
+        if self.cfg.get('auto_contrast', True):
+            self._adapt_colors_to_panels()
         self.temp_unit_symbol = "°"
         self.graph_series = (app_config.get('graph_24h_forecast_config') or {}).get('series') or []
+
+    def _adapt_colors_to_panels(self):
+        """Keeps text, grid, zero line and the min/max area readable on the configured panel colours."""
+        backgrounds = [self.colors['bg_odd'], self.colors['bg_even']]
+        for key, min_ratio in (('text', MIN_TEXT_CONTRAST), ('grid', MIN_LINE_CONTRAST),
+                               ('zero_line', MIN_LINE_CONTRAST)):
+            self.colors[key] = adapt_color(self.colors[key], backgrounds, min_ratio)
+        self.rain_label_color = adapt_color(self.colors['rain'], backgrounds, MIN_LINE_CONTRAST)
+        self.colors['band'] = adapt_color(self.colors['band'], backgrounds, MIN_BAND_CONTRAST,
+                                          alpha=self._band_alpha())
+
+    def _band_alpha(self):
+        try:
+            return min(max(float(self.cfg.get('band_alpha', 0.35)), 0.0), 1.0)
+        except (TypeError, ValueError) as e:
+            logger.warning(f"Warning: invalid band_alpha {self.cfg.get('band_alpha')!r}: {e}")
+            return 0.35
+
+    def _rain_alpha(self):
+        try:
+            return int(255 * min(max(float(self.cfg.get('rain_alpha', 0.8)), 0.0), 1.0))
+        except (TypeError, ValueError) as e:
+            logger.warning(f"Warning: invalid rain_alpha {self.cfg.get('rain_alpha')!r}: {e}")
+            return 204
 
     def _main_graph_range(self, parameter, default_min, default_max):
         """(min, max) of a parameter's manual axis range in the main graph, else the defaults."""
@@ -138,7 +108,7 @@ class DailyStripRenderer:
                     if hi > lo:
                         return lo, hi
                 except (TypeError, ValueError) as e:
-                    print(f"Warning: invalid {parameter} axis range in graph config: {e}")
+                    logger.warning(f"Warning: invalid {parameter} axis range in graph config: {e}")
         return default_min, default_max
 
     def _rain_ceiling(self):
@@ -147,12 +117,13 @@ class DailyStripRenderer:
             try:
                 return max(float(override), 0.1)
             except (TypeError, ValueError) as e:
-                print(f"Warning: invalid rain_full_scale_mm {override!r}: {e}")
+                logger.warning(f"Warning: invalid rain_full_scale_mm {override!r}: {e}")
         return self._main_graph_range('rain', 0.0, DEFAULT_RAIN_CEILING_MM)[1]
 
     # ---- public -------------------------------------------------------
-    def render(self, daily, x, y, width, height):
-        """Renders `daily` into the rectangle (x, y, width, height)."""
+    def render(self, daily, x, y, width, height, hourly=None):
+        """Renders `daily` into the rectangle (x, y, width, height); `hourly` (optional) gives the
+        real temperatures for the first hours."""
         if not daily or width <= 0 or height <= 0:
             return
         count = len(daily)
@@ -163,14 +134,14 @@ class DailyStripRenderer:
             graph_top = y + header_h
             graph_h = height - header_h - 4
             if graph_h >= 20:
-                self._draw_graph(daily, x, graph_top, width, graph_h)
+                self._draw_graph(daily, x, graph_top, width, graph_h, hourly)
 
     # ---- panels / header ---------------------------------------------
     def _draw_panels(self, daily, x, y, col_w, height):
         icon_size = int(self.cfg.get('icon_size', 56))
         heading_font, small_font = self.fonts['heading'], self.fonts['small']
-        title_h = 26
-        temp_h = 22
+        title_h = TITLE_HEIGHT
+        temp_h = TEMPS_HEIGHT
         header_h = title_h + icon_size + temp_h
 
         for i, day in enumerate(daily):
@@ -206,7 +177,7 @@ class DailyStripRenderer:
             icon = Image.open(icon_path).convert("RGBA").resize((size, size), resample=LANCZOS_FILTER)
             self.canvas.paste(icon, (x, y), mask=icon)
         except Exception as e:
-            print(f"Error drawing strip icon '{icon_code}': {e}")
+            logger.error(f"Error drawing strip icon '{icon_code}': {e}")
 
     # ---- graph --------------------------------------------------------
     def _y_range(self, values):
@@ -214,9 +185,10 @@ class DailyStripRenderer:
         pad = max((hi - lo) * 0.15, 1.0)
         return lo - pad, hi + pad
 
-    def _draw_graph(self, daily, x, top, width, height):
-        curve = TemperatureCurve(daily)
-        if not curve.keypoints:
+    def _draw_graph(self, daily, x, top, width, height, hourly=None):
+        use_hourly = self.cfg.get('use_hourly_data', True)
+        curve = TemperatureCurve(daily, hourly if use_hourly else None)
+        if not curve.values:
             return
         show_rain = self.cfg.get('show_rain', True)
         label_h = RAIN_LABEL_HEIGHT if show_rain and self.cfg.get('show_rain_labels', True) else 0
@@ -228,7 +200,7 @@ class DailyStripRenderer:
 
         def to_px(pos, temp):
             px = pos / curve.day_count * width * ss
-            py = (1 - (temp - y_lo) / (y_hi - y_lo)) * plot_h * ss
+            py = (GRAPH_INSET + (1 - (temp - y_lo) / (y_hi - y_lo)) * (plot_h - 2 * GRAPH_INSET)) * ss
             return px, py
 
         if self.cfg.get('show_band', True):
@@ -277,16 +249,17 @@ class DailyStripRenderer:
     def _draw_axis_labels(self, x, top, height, y_lo, y_hi):
         font = self._small_font()
         for level in self._grid_levels(y_lo, y_hi):
-            py = top + (1 - (level - y_lo) / (y_hi - y_lo)) * height
+            py = top + GRAPH_INSET + (1 - (level - y_lo) / (y_hi - y_lo)) * (height - 2 * GRAPH_INSET)
             label = f"{level:.0f}{self.temp_unit_symbol}"
-            self.draw.text((x + 4, py - 1), label, font=font, fill=self.colors['grid'], anchor='lb')
+            self.draw.text((x + 4, py - 2), label, font=font, fill=self.colors['grid'], anchor='lb',
+                           stroke_width=2, stroke_fill=self.colors['bg_odd'])
 
     def _small_font(self):
         base = self.fonts['small']
         try:
-            return base.font_variant(size=10)
+            return base.font_variant(size=LABEL_FONT_SIZE)
         except (AttributeError, OSError) as e:  # bitmap fallback fonts cannot be resized
-            print(f"Warning: could not size axis font, using the regular small font: {e}")
+            logger.warning(f"Warning: could not size axis font, using the regular small font: {e}")
             return base
 
     def _draw_band(self, ldraw, curve, to_px, width):
@@ -298,7 +271,7 @@ class DailyStripRenderer:
             low, high = curve.band_at(pos)
             upper.append(to_px(pos, high))
             lower.append(to_px(pos, low))
-        alpha = int(255 * min(max(float(self.cfg.get('band_alpha', 0.35)), 0.0), 1.0))
+        alpha = int(255 * self._band_alpha())
         ldraw.polygon(upper + lower[::-1], fill=self.colors['band'] + (alpha,))
 
     def _draw_curve(self, ldraw, curve, to_px, width):
@@ -344,7 +317,7 @@ class DailyStripRenderer:
             x0 = (i + 0.25) * col_w
             x1 = (i + 0.75) * col_w
             ldraw.rectangle([x0 * ss, (height - bar_h) * ss, x1 * ss, height * ss],
-                            fill=self.colors['rain'] + (255,))
+                            fill=self.colors['rain'] + (self._rain_alpha(),))
 
     def _draw_rain_labels(self, daily, x, y, width, label_h):
         """Daily rain amount in mm, in a row below the bars."""
@@ -356,7 +329,7 @@ class DailyStripRenderer:
                 continue
             text = f"{rain:.0f}mm" if rain >= 10 else f"{rain:.1f}mm"
             self.draw.text((x + (i + 0.5) * col_w, y + label_h / 2), text,
-                           font=font, fill=self.colors['rain'], anchor='mm')
+                           font=font, fill=self.rain_label_color, anchor='mm')
 
     def _wind_series(self, daily, key, wind_min, wind_max):
         """Key points (day centre, value) for daily wind values, clamped to the wind axis range."""
@@ -377,7 +350,7 @@ class DailyStripRenderer:
 
         def to_px(pos, value):
             return (pos / count * width * ss,
-                    (1 - (value - wind_min) / (wind_max - wind_min)) * height * ss)
+                    (GRAPH_INSET + (1 - (value - wind_min) / (wind_max - wind_min)) * (height - 2 * GRAPH_INSET)) * ss)
 
         positions = [count * i / (n - 1) for i in range(n)]
         speed = [to_px(p, _interpolate(speed_pts, p)) for p in positions]

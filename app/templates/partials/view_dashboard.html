@@ -1,0 +1,95 @@
+<input type="hidden" name="general_form_present" value="1">
+<div class="view-header">
+    <h1 class="view-title">Dashboard</h1>
+    <p class="view-subtitle">Preview what the panel shows and test dithering.</p>
+</div>
+
+<div class="stale-banner" id="staleBanner" hidden>
+    <i class="bi bi-exclamation-circle"></i>
+    <span>Settings changed since the last render.</span>
+    <button type="button" class="btn btn-sm btn-warning" data-action="update-display">Regenerate now</button>
+</div>
+
+<div class="panel">
+    <div class="panel-header">
+        <span><i class="bi bi-image"></i> Current display</span>
+        <button type="button" class="btn btn-sm btn-outline-secondary ms-auto me-2" data-action="update-display" data-force="true"
+                title="Ignore cached weather data and fetch it again from the provider">
+            <i class="bi bi-cloud-download"></i> Refetch weather
+        </button>
+        <div class="segmented" role="tablist" data-preview-toggle>
+            <button type="button" data-preview-mode="eink" class="active">E-Ink</button>
+            <button type="button" data-preview-mode="source">Source</button>
+            <button type="button" data-preview-mode="split">Split</button>
+        </div>
+    </div>
+    <div class="panel-body preview-area" id="previewArea" data-mode="eink">
+        <figure class="preview preview-eink">
+            <figcaption>Dithered (E-Ink)</figcaption>
+            <a href="/image/dithered" target="_blank" rel="noopener" data-preview-link="dithered">
+                <img src="/image/dithered" alt="Dithered output" class="pixelated" data-preview-img="dithered">
+            </a>
+        </figure>
+        <figure class="preview preview-source">
+            <figcaption>Source (RGB)</figcaption>
+            <a href="/image/source" target="_blank" rel="noopener" data-preview-link="source">
+                <img src="/image/source" alt="Source image" data-preview-img="source">
+            </a>
+        </figure>
+        <p class="preview-empty" id="previewEmpty" hidden>No image yet — click <strong>Update display</strong>.</p>
+    </div>
+    <div class="panel-footer quick-dither">
+        <label for="quickDitherMethod" class="small text-muted">Quick dither</label>
+        <select id="quickDitherMethod" class="form-select form-select-sm">
+            {% for group, methods in dither_methods %}
+            <optgroup label="{{ group }}">
+                {% for value, label in methods %}
+                <option value="{{ value }}" {% if config.get('dithering_method', 'floyd_steinberg') == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </optgroup>
+            {% endfor %}
+        </select>
+        <label for="quickSaturation" class="small text-muted">Saturation</label>
+        <input type="range" id="quickSaturation" class="form-range" min="0" max="4" step="0.1" value="{{ config.get('saturation_boost', 1.5) }}">
+        <output class="badge text-bg-secondary" data-output-for="quickSaturation">{{ config.get('saturation_boost', 1.5) }}</output>
+        <button type="button" class="btn btn-sm btn-outline-primary" id="applyDitherBtn">Apply</button>
+    </div>
+</div>
+
+<div class="card-grid">
+    <div class="panel">
+        <div class="panel-header"><span><i class="bi bi-toggles"></i> Display mode</span></div>
+        <div class="panel-body">
+            <select class="form-select form-select-sm" name="display_mode" id="displayModeSelect">
+                <option value="weather" {% if config.get('display_mode', 'weather') == 'weather' %}selected{% endif %}>Weather station</option>
+                <option value="photo" {% if config.get('display_mode') == 'photo' %}selected{% endif %}>Photo frame</option>
+            </select>
+            <p class="hint">Used by scheduled and MQTT updates.</p>
+        </div>
+    </div>
+    <div class="panel">
+        <div class="panel-header"><span><i class="bi bi-geo-alt"></i> Weather source</span>
+            <a href="#weather" class="small">Edit</a></div>
+        <div class="panel-body">
+            <div class="summary-value" id="summaryProvider">{{ status.provider_label }}</div>
+            <div class="hint" id="summaryLocation">{{ status.location.latitude }}, {{ status.location.longitude }}</div>
+            <div class="inline-warning" id="summaryCredentials" hidden></div>
+        </div>
+    </div>
+    <div class="panel">
+        <div class="panel-header"><span><i class="bi bi-cpu"></i> Hardware</span>
+            <a href="#hardware" class="small">Edit</a></div>
+        <div class="panel-body">
+            <div class="summary-value" id="summaryHardware">{{ status.hardware_label }}</div>
+            <div class="hint" id="summaryHardwareDetail">{{ status.resolution }} · {{ status.output_format | upper }}</div>
+            <div class="inline-warning" id="summaryFormatWarning" hidden></div>
+        </div>
+    </div>
+    <div class="panel">
+        <div class="panel-header"><span><i class="bi bi-clock-history"></i> Last update</span></div>
+        <div class="panel-body">
+            <div class="summary-value" id="summaryLastUpdate">{{ status.last_update or 'Never' }}</div>
+            <div class="hint" id="summaryLastResult"></div>
+        </div>
+    </div>
+</div>

@@ -106,7 +106,8 @@ class TestMainGraphScaling(unittest.TestCase):
     def test_rain_bar_height_is_proportional_to_ceiling(self):
         def bar_height(ceiling):
             r = self.make({'rain_full_scale_mm': ceiling, 'show_grid': False, 'show_band': False,
-                           'show_wind': False, 'show_rain_labels': False, 'colors': {'rain': '#010203'}})
+                           'show_wind': False, 'show_rain_labels': False, 'rain_alpha': 1.0, 'auto_contrast': False,
+                           'colors': {'rain': '#010203'}})
             r.render(make_daily([(1, 2)] * 5, [5, 0, 0, 0, 0]), 5, 260, 590, 180)
             col = [r.canvas.getpixel((5 + 59, y)) for y in range(260, 440)]
             return col.count((1, 2, 3))
@@ -195,11 +196,12 @@ class TestStripRenderer(unittest.TestCase):
         self.renderer().render(daily, 5, 260, 590, 180)  # speed only, no gusts
 
     def test_rain_labels_drawn_below_bars_and_toggleable(self):
-        cfg = {'colors': {'rain': '#010203'}, 'show_grid': False, 'show_wind': False, 'show_band': False}
+        cfg = {'colors': {'rain': '#010203'}, 'rain_alpha': 1.0, 'auto_contrast': False, 'show_grid': False,
+               'show_wind': False, 'show_band': False}
         self.renderer(cfg).render(make_daily(), 5, 260, 590, 180)
         # label row = bottom 12px of the strip minus the 4px margin; day 5 has rain, day 1 has none
         def label_pixels(col_x):
-            return sum(1 for yy in range(260 + 180 - 4 - 12, 260 + 180 - 4)
+            return sum(1 for yy in range(260 + 180 - 4 - 14, 260 + 180 - 4)
                        for xx in range(col_x - 25, col_x + 25) if self.canvas.getpixel((xx, yy)) == (1, 2, 3))
         col5 = int(5 + 590 * 0.9)
         self.assertGreater(label_pixels(col5), 0)
@@ -218,13 +220,13 @@ class TestStripRenderer(unittest.TestCase):
 
     def test_rain_bars_toggle(self):
         rain_color = (1, 2, 3)
-        with_rain = self.renderer({'colors': {'rain': '#010203'}, 'show_grid': False})
+        with_rain = self.renderer({'colors': {'rain': '#010203'}, 'rain_alpha': 1.0, 'show_grid': False})
         with_rain.render(make_daily(), 5, 260, 590, 180)
         self.assertIn(rain_color, set(self.canvas.getdata()))
 
         self.canvas = Image.new("RGB", (600, 448), "white")
         self.draw = ImageDraw.Draw(self.canvas)
-        no_rain = self.renderer({'colors': {'rain': '#010203'}, 'show_rain': False})
+        no_rain = self.renderer({'colors': {'rain': '#010203'}, 'rain_alpha': 1.0, 'show_rain': False})
         no_rain.render(make_daily(), 5, 260, 590, 180)
         self.assertNotIn(rain_color, set(self.canvas.getdata()))
 
@@ -237,6 +239,46 @@ class TestStripRenderer(unittest.TestCase):
     def test_all_above_zero_range(self):
         r = self.renderer()
         r.render(make_daily([(10, 20)] * 5), 5, 260, 590, 180)
+
+
+class TestRendererReadability(unittest.TestCase):
+    def renderer(self, cfg):
+        fonts = {'heading': ImageFont.load_default(), 'small': ImageFont.load_default()}
+        canvas = Image.new("RGB", (800, 480), "white")
+        return DailyStripRenderer(canvas, ImageDraw.Draw(canvas), {'daily_forecast_strip': cfg}, fonts,
+                                  PROJECT_ROOT, 'openweathermap', icon_cache_path=tempfile.mkdtemp())
+
+    LIGHT = {'bg_odd': '#f2f2f2', 'bg_even': '#ffffff'}
+
+    def test_default_light_panels_get_dark_text_and_grid(self):
+        from daily_strip_colors import contrast_ratio
+        r = self.renderer({'colors': self.LIGHT})
+        for bg in (r.colors['bg_odd'], r.colors['bg_even']):
+            self.assertGreaterEqual(contrast_ratio(r.colors['text'], bg), 4.5)
+            self.assertGreaterEqual(contrast_ratio(r.colors['grid'], bg), 3.0)
+
+    def test_auto_contrast_can_be_disabled(self):
+        r = self.renderer({'colors': self.LIGHT, 'auto_contrast': False})
+        self.assertEqual(r.colors['text'], (255, 255, 255))
+
+    def test_band_visible_on_light_panels(self):
+        r = self.renderer({'colors': {**self.LIGHT, 'band': '#f4f4f4'}})
+        r.render(make_daily(), 5, 270, 790, 205)
+        self.assertNotEqual(r.canvas.getpixel((5 + 20, 270 + 100 + 30)), (255, 255, 255))
+
+    def test_hourly_data_changes_the_curve(self):
+        import datetime as dt
+        daily = make_daily()
+        for i, d in enumerate(daily):
+            d['date'] = dt.date(2026, 12, 11) + dt.timedelta(days=i)
+        hourly = [{'dt': dt.datetime(2026, 12, 11, h, tzinfo=dt.timezone.utc), 'temp': 20.0} for h in range(24)]
+        cfg = {'show_grid': False, 'show_band': False, 'show_rain': False, 'show_wind': False,
+               'colors': {'line_positive': '#00ff00'}}
+        with_h = self.renderer(cfg); with_h.render(daily, 5, 270, 790, 205, hourly=hourly)
+        without = self.renderer(cfg); without.render(daily, 5, 270, 790, 205)
+        self.assertNotEqual(list(with_h.canvas.getdata()), list(without.canvas.getdata()))
+        off = self.renderer({**cfg, 'use_hourly_data': False}); off.render(daily, 5, 270, 790, 205, hourly=hourly)
+        self.assertEqual(list(off.canvas.getdata()), list(without.canvas.getdata()))
 
 
 class TestStyleSwitch(unittest.TestCase):
@@ -263,11 +305,11 @@ class TestStyleSwitch(unittest.TestCase):
     def test_strip_style(self):
         img = self._run('strip')
         self.assertEqual(img.size, (600, 448))
-        self.assertEqual(img.getpixel((8, int(448 * 0.58) + 2)), (255, 0, 0))
+        self.assertEqual(img.getpixel((8, int(448 * 0.56) + 2)), (255, 0, 0))
 
     def test_default_style_is_classic(self):
         img = self._run(None)
-        self.assertNotEqual(img.getpixel((8, int(448 * 0.58) + 2)), (255, 0, 0))
+        self.assertNotEqual(img.getpixel((8, int(448 * 0.56) + 2)), (255, 0, 0))
 
 
 if __name__ == '__main__':

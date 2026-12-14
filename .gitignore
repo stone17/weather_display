@@ -9,3 +9,5 @@ test_outputs/
 weather_forecast_graph.png
 processed_image.bmp
 .aider*
+.venv/
+.pytest_cache/

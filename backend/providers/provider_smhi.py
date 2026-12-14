@@ -1,10 +1,11 @@
 # provider_smhi.py
 from datetime import datetime, timezone
-import traceback
 import aiohttp
-from aiohttp import ClientResponseError
 
 from weather_provider_base import WeatherProvider, calculate_feels_like, HourlyDataPoint, DailyDataPoint
+import logging
+
+logger = logging.getLogger(__name__)
 
 # --- SMHI SYMBOL Mappings ---
 SMHI_SYMBOL_TO_OWM_ICON = {
@@ -167,11 +168,11 @@ class SMHIProvider(WeatherProvider):
             from pysmhi import SMHIPointForecast
             self.SMHIPointForecast = SMHIPointForecast
         except ImportError:
-            print("Error: pysmhi library not found.")
+            logger.error("Error: pysmhi library not found.")
             raise
 
     async def _fetch_direct_v1(self, session, lat_str, lon_str):
-        print("Attempting direct fallback fetch using SMHI snow1g V1 API...")
+        logger.info("Attempting direct fallback fetch using SMHI snow1g V1 API...")
         url = f"https://opendata-download-metfcst.smhi.se/api/category/snow1g/version/1/geotype/point/lon/{lon_str}/lat/{lat_str}/data.json"
         
         async with session.get(url) as response:
@@ -233,7 +234,7 @@ class SMHIProvider(WeatherProvider):
                 'thunder': thunder
             })
         
-        print(f"DEBUG SMHI: Dropped {historical_count} past records. Kept {len(hourly_data)} future records.")
+        logger.debug(f"DEBUG SMHI: Dropped {historical_count} past records. Kept {len(hourly_data)} future records.")
             
         daily_map = {}
         for h in hourly_data:
@@ -264,11 +265,11 @@ class SMHIProvider(WeatherProvider):
                 'total_precipitation': sum(precips)
             })
             
-        print(f"{self.provider_name} raw data fetched successfully via direct API.")
+        logger.info(f"{self.provider_name} raw data fetched successfully via direct API.")
         return transform_smhi_data(daily_data, hourly_data, self.lat, self.lon)
 
     async def _fetch_from_api(self):
-        print(f"Fetching data from {self.provider_name}...")
+        logger.info(f"Fetching data from {self.provider_name}...")
         
         # SMHI API strictly requires a maximum of 6 decimal places. 
         lon_str = str(round(self.lon, 6))
@@ -279,17 +280,17 @@ class SMHIProvider(WeatherProvider):
                 client = self.SMHIPointForecast(lon_str, lat_str, session)
                 smhi_daily_data = await client.async_get_daily_forecast()
                 smhi_hourly_data = await client.async_get_hourly_forecast()
-                print(f"{self.provider_name} raw data fetched successfully via pysmhi.")
+                logger.info(f"{self.provider_name} raw data fetched successfully via pysmhi.")
                 return transform_smhi_data(smhi_daily_data, smhi_hourly_data, self.lat, self.lon)
             
             except Exception as e:
                 # Catch failures (including the 404 from the outdated API endpoint)
                 # and trigger the direct v1 fallback natively.
                 error_msg = str(e)
-                print(f"SMHI library fetch failed ({error_msg}). Initiating fallback...")
+                logger.error(f"SMHI library fetch failed ({error_msg}). Initiating fallback...")
                 
                 try:
                     return await self._fetch_direct_v1(session, lat_str, lon_str)
                 except Exception as direct_e:
-                    print(f"Error fetching direct fallback {self.provider_name} data: {direct_e}")
+                    logger.error(f"Error fetching direct fallback {self.provider_name} data: {direct_e}")
                     return None

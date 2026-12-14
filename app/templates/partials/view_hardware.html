@@ -1,0 +1,105 @@
+<input type="hidden" name="hardware_form_present" value="1">
+<div class="view-header">
+    <h1 class="view-title">Hardware &amp; Connectivity</h1>
+    <p class="view-subtitle">Panel, image processing, schedule and how the image reaches the device.</p>
+</div>
+
+<div class="card-grid card-grid-2">
+    <div class="panel">
+        <div class="panel-header"><span><i class="bi bi-cpu"></i> Display panel</span></div>
+        <div class="panel-body">
+            <label class="form-label" for="hardwareProfile">Profile</label>
+            <select class="form-select form-select-sm" name="hardware_profile" id="hardwareProfile">
+                {% for key, profile in hardware_profiles.items() %}
+                <option value="{{ key }}" data-width="{{ profile.width or '' }}" data-height="{{ profile.height or '' }}" data-formats="{{ profile.formats | join(',') }}"
+                    {% if config.get('hardware_profile', 'generic') == key %}selected{% endif %}>{{ profile.label }}{% if profile.width %} ({{ profile.width }}×{{ profile.height }}){% endif %}</option>
+                {% endfor %}
+            </select>
+            <div class="row g-2 mt-1" id="genericSize">
+                <div class="col-6">
+                    <label class="form-label" for="displayWidth">Width (px)</label>
+                    <input type="number" min="16" max="4096" class="form-control form-control-sm" id="displayWidth" name="display_width" value="{{ config.get('display_width', 600) }}">
+                </div>
+                <div class="col-6">
+                    <label class="form-label" for="displayHeight">Height (px)</label>
+                    <input type="number" min="16" max="4096" class="form-control form-control-sm" id="displayHeight" name="display_height" value="{{ config.get('display_height', 448) }}">
+                </div>
+            </div>
+            <p class="hint" id="fixedSizeHint" hidden></p>
+
+            <label class="form-label mt-2" for="outputFormat">Output format</label>
+            <select class="form-select form-select-sm" name="output_format" id="outputFormat">
+                {% for value, label in output_formats %}
+                <option value="{{ value }}" {% if config.get('output_format', 'png') == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+            <p class="field-warning" id="formatWarning" hidden></p>
+        </div>
+    </div>
+
+    <div class="panel">
+        <div class="panel-header"><span><i class="bi bi-palette"></i> Image processing &amp; schedule</span></div>
+        <div class="panel-body">
+            <label class="form-label" for="ditheringMethod">Dithering</label>
+            <select class="form-select form-select-sm" name="dithering_method" id="ditheringMethod">
+                {% for group, methods in dither_methods %}
+                <optgroup label="{{ group }}">
+                    {% for value, label in methods %}
+                    <option value="{{ value }}" {% if config.get('dithering_method', 'floyd_steinberg') == value %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </optgroup>
+                {% endfor %}
+            </select>
+            <label class="form-label mt-2" for="saturationBoost">Saturation boost</label>
+            <div class="range-row">
+                <input type="range" class="form-range" min="0" max="4" step="0.1" id="saturationBoost" name="saturation_boost" value="{{ config.get('saturation_boost', 1.5) }}">
+                <output class="badge text-bg-secondary" data-output-for="saturationBoost">{{ config.get('saturation_boost', 1.5) }}</output>
+            </div>
+            <p class="hint">Boosts colours before dithering (1.0 = unchanged).</p>
+            <label class="form-label mt-2" for="updateInterval">Automatic update (minutes)</label>
+            <input type="number" min="0" class="form-control form-control-sm" id="updateInterval" name="update_interval_minutes" value="{{ config.get('update_interval_minutes', 0) }}" data-no-preview>
+            <p class="hint">0 = manual updates only.</p>
+        </div>
+    </div>
+</div>
+
+<div class="card-grid card-grid-2">
+    <div class="panel">
+        <div class="panel-header">
+            <label class="form-check form-switch m-0">
+                <input class="form-check-input" type="checkbox" name="enable_server_push" value="true" data-toggles="pushFields" data-no-preview {% if config.get('enable_server_push') %}checked{% endif %}>
+                <span class="form-check-label fw-semibold">ESP HTTP push</span>
+            </label>
+        </div>
+        <div class="panel-body" id="pushFields">
+            <p class="hint">Pushes every update to a Waveshare ESP32 loader (5.65" panels).</p>
+            <label class="form-label" for="serverIp">ESP IP address</label>
+            <input type="text" class="form-control form-control-sm" id="serverIp" name="server_ip" value="{{ config.get('server_ip', '') }}" placeholder="192.168.1.50" data-no-preview>
+        </div>
+    </div>
+    <div class="panel">
+        <div class="panel-header">
+            <label class="form-check form-switch m-0">
+                <input class="form-check-input" type="checkbox" name="enable_mqtt" value="true" data-toggles="mqttFields" data-no-preview {% if config.get('enable_mqtt') %}checked{% endif %}>
+                <span class="form-check-label fw-semibold">MQTT trigger</span>
+            </label>
+            <span class="pill pill-muted" id="mqttStatusPill">—</span>
+        </div>
+        <div class="panel-body" id="mqttFields">
+            <p class="hint">Publishing to <code>weather_display/update</code> renders a new image.</p>
+            <div class="row g-2">
+                <div class="col-8"><label class="form-label" for="mqttBroker">Broker</label>
+                    <input type="text" class="form-control form-control-sm" id="mqttBroker" name="mqtt_broker" value="{{ config.get('mqtt_broker', '') }}" data-no-preview></div>
+                <div class="col-4"><label class="form-label" for="mqttPort">Port</label>
+                    <input type="number" min="1" max="65535" class="form-control form-control-sm" id="mqttPort" name="mqtt_port" value="{{ config.get('mqtt_port', 1883) }}" data-no-preview></div>
+                <div class="col-6"><label class="form-label" for="mqttUser">User</label>
+                    <input type="text" class="form-control form-control-sm" id="mqttUser" name="mqtt_user" value="{{ config.get('mqtt_user', '') }}" autocomplete="off" data-no-preview></div>
+                <div class="col-6"><label class="form-label" for="mqttPassword">Password</label>
+                    <div class="input-group input-group-sm">
+                        <input type="password" class="form-control" id="mqttPassword" name="mqtt_password" value="{{ config.get('mqtt_password', '') }}" autocomplete="off" data-no-preview>
+                        <button type="button" class="btn btn-outline-secondary" data-action="toggle-secret" aria-label="Show or hide MQTT password"><i class="bi bi-eye"></i></button>
+                    </div></div>
+            </div>
+        </div>
+    </div>
+</div>

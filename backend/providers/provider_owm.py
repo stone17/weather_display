@@ -5,6 +5,9 @@ import aiohttp
 from typing import Optional
 
 from weather_provider_base import WeatherProvider, HourlyDataPoint, DailyDataPoint
+import logging
+
+logger = logging.getLogger(__name__)
 
 def transform_owm_data(raw_json_data: dict) -> Optional[dict]:
     """Transforms raw OpenWeatherMap API response to the standardized format."""
@@ -104,29 +107,30 @@ class OpenWeatherMapProvider(WeatherProvider):
 
     async def _fetch_from_api(self):
         """Fetches data from OpenWeatherMap OneCall API."""
-        print(f"Fetching data from {self.provider_name}...")
+        logger.info(f"Fetching data from {self.provider_name}...")
         url = (
             f"https://api.openweathermap.org/data/3.0/onecall"
             f"?lat={self.lat}&lon={self.lon}&appid={self.api_key}"
             f"&units=metric&exclude=minutely,alerts"
         )
+        response = None
         async with aiohttp.ClientSession() as session:
             try:
-                async with session.get(url, timeout=30) as response:
+                async with session.get(url, timeout=30) as resp:
+                    response = resp
                     response.raise_for_status()
-                    print(f"{self.provider_name} data fetched successfully.")
+                    logger.info(f"{self.provider_name} data fetched successfully.")
                     raw_data = await response.json()
                     return transform_owm_data(raw_data)
             except aiohttp.ClientError as e:
-                print(f"Error fetching {self.provider_name} data: {e} (URL: {url})")
-                if response is not None: print(f"Response Body: {await response.text()}")
+                logger.error(f"Error fetching {self.provider_name} data: {e}")
                 return None
             except (KeyError, ValueError, json.JSONDecodeError) as e:
-                print(f"Error parsing {self.provider_name} data: {e}")
+                logger.error(f"Error parsing {self.provider_name} data: {e}")
                 # If raw_data was fetched, it might be useful to see it
                 # if 'raw_data' in locals(): print(f"Raw data: {raw_data}")
                 return None
             except Exception as e:
-                 print(f"An unexpected error occurred during {self.provider_name} fetch: {e}")
-                 traceback.print_exc()
+                 logger.error(f"An unexpected error occurred during {self.provider_name} fetch: {e}")
+                 logger.debug(traceback.format_exc())
                  return None

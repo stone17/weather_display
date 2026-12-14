@@ -17,9 +17,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app /app/app
 COPY backend /app/backend
 
-# Create placeholders for config and cache (mounted at runtime)
+# Create placeholders for config, cache and photos (mounted at runtime)
 # We don't COPY them because we want to use the volumes
-RUN mkdir /app/config && mkdir /app/cache
+RUN mkdir -p /app/config /app/cache /app/photos
 
 # Expose Web Port
 EXPOSE 8000

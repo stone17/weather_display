@@ -20,8 +20,11 @@ DEFAULT_STRIP_CONFIG = {
     'show_grid': True,
     'show_axis_labels': True,
     'show_band': True,
+    'use_hourly_data': True,      # real hourly temperatures for the first ~48h
+    'auto_contrast': True,        # adapt text/grid/band colours to the panel colours
     'band_alpha': 0.35,
     'show_rain': True,
+    'rain_alpha': 0.8,            # opacity of the rain bars
     'show_rain_labels': True,     # daily mm amount below the bars
     'show_wind': True,
     'wind_line_width': 1.5,

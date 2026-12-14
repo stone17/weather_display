@@ -23,21 +23,21 @@ A Python **FastAPI** backend fetches data asynchronously from multiple weather a
   * Linked Y-axes (e.g., locking `Feels Like` to the `Temperature` scale), auto-padded scaling with configurable padding %, or manual min/max bounds.
   * Wind direction arrow overlays, weather icon overlays at configurable hour intervals, standard legends, and in-graph **Peak Value (High/Low)** callouts.
 * **5-Day Forecast Summary:** Shows daily high/low temperatures, precipitation, wind, UV index, and daily PM2.5 AQI, with customizable metric colors and optional **dual Day/Night icons** per day.
-* **Strip Forecast Style:** Optionally render the 5-day forecast as alternating coloured day panels (day, icon, low \| high) with a continuous temperature curve (green above 0, blue below), a shaded min/max area and rain bars underneath. Every colour is configurable in the Weather tab (`daily_forecast_style: strip`, `daily_forecast_strip`). The curve is derived from the daily min/max values.
+* **Strip Forecast Style:** Optionally render the 5-day forecast as alternating coloured day panels (day, icon, low \| high) with a continuous temperature curve (green above 0, blue below), a shaded min/max area and rain bars underneath. Every colour is configurable in the Weather tab (`daily_forecast_style: strip`, `daily_forecast_strip`). The curve uses the real hourly temperatures for the first ~48h and continues from the daily min/max values; text, grid and the min/max area automatically adapt to light or dark panel colours (switchable).
 * **Astronomical Day/Night Awareness:** Uses solar calculations (`astral`) for your coordinates to shade nighttime hours on the graph and select accurate day/night (`d`/`n`) weather symbols across timezones.
 
 ### Weather Providers & Caching
 * **7 Supported Data Sources:** Open-Meteo, SMHI (with automatic direct `snow1g` v1 API fallback), MET Norway (`api.met.no`), OpenWeatherMap (One Call 3.0), Meteomatics, Google Weather API, and AQICN.
 * **Mix & Match Supplemental Data:** Combine a primary forecast provider with specific parameters (such as `uvi`, `aqi`, or `aqi_pm25_avg`) from one or more supplemental providers.
 * **Selectable Icon Packs:** Independently choose OpenWeatherMap, Google, or Meteomatics icons for the main/daily display vs. the hourly graph.
-* **Smart Caching:** Provider- and supplement-aware JSON caching with configurable cache duration and automatic fallback to cached data on transient API errors.
+* **Smart Caching:** Provider- and supplement-aware JSON caching with configurable cache duration. The cache records the location and the supplemental providers that actually delivered data, so moving the location, changing supplements or fixing a supplemental API key never serves stale data. On a transient API error the last data (up to 6 hours old) is reused and the error is logged; **Refetch weather** on the Dashboard bypasses the cache and never falls back to it.
 
 ### Web UI & Photo Frame Mode
-* **Live Auto-Saving Web Interface:** Configure providers, API keys, hardware profiles, display metrics, and graph styling in your browser. User overrides are saved automatically to `config/config.local.yaml` so your secrets stay separate from the base `config/config.yaml`.
+* **Live Auto-Saving Web Interface:** A sidebar app (Dashboard, Weather, Graph, Photos, Hardware, Logs) with a collapsible side panel and a phone-friendly off-canvas menu. Every change is saved automatically (with a *Saving… / Saved* indicator) to `config/config.local.yaml` so your secrets stay separate from the base `config/config.yaml`. Invalid values are rejected with a warning instead of being stored.
 * **Interactive City Search:** Built-in city geocoding lookup (via Open-Meteo Geocoding) to resolve Latitude and Longitude without leaving the UI.
-* **Side-by-Side Live Preview:** Inspect both the raw RGB render and the quantized e-ink output, with a **Quick Dither Test** bar to compare dithering algorithms live without re-fetching weather data.
+* **Live Preview Dashboard:** Inspect the e-ink output, the raw RGB render, or both side by side, with a **Quick Dither** bar to compare dithering algorithms without re-fetching weather data. The dashboard shows mode, panel, provider, missing credentials, last update and a *preview out of date* hint after visual settings change.
 * **Photo Frame Mode:** Switch between **Weather Station** and **Photo Frame** modes. Upload photos (`.jpg`, `.png`, `.bmp`, `.webp`), cycle through them in **Random** or **Sequential (A–Z)** order on a schedule, or push any uploaded photo to the screen immediately.
-* **In-Browser System Logs:** Collapsible log viewer in the Web UI that automatically expands and highlights warnings or errors.
+* **In-Browser System Logs:** A Logs view with level filters and an error badge in the sidebar. Errors are shown as persistent toasts (close with ×). API keys and passwords are redacted from all log output.
 
 ### Display Hardware, Dithering & Connectivity
 * **Hardware Profiles:** Pre-configured profiles for **reTerminal Spectra E6** (`800×480` with strict hardware palette mapping for crisp text), **Waveshare 7.3"** (`800×480`), **Waveshare 5.65"** (`600×448`), and **Generic** custom dimensions.
@@ -85,7 +85,7 @@ A Python **FastAPI** backend fetches data asynchronously from multiple weather a
 
 #### Option A: Docker Compose (Recommended)
 
-1. Edit `docker-compose.yaml` if you want to adjust your local timezone (`TZ`, default `Europe/Stockholm`). If you plan to use **Photo Frame** mode, you can also mount `./photos:/app/photos` so uploaded images persist across container rebuilds:
+1. Edit `docker-compose.yaml` if you want to adjust your local timezone (`TZ`, default `Europe/Stockholm`). The compose file mounts the config, cache and photo folders so settings, renders and uploaded photos persist across container rebuilds:
    ```yaml
    volumes:
      - ./config:/app/config
@@ -153,12 +153,14 @@ Designed for **Waveshare 5.65" (F)** and compatible modules running the Waveshar
 ### 3. Configure via the Web UI
 
 Navigate to `http://localhost:8000` to configure your display:
-* **General Tab:** Switch between *Weather Station* and *Photo Frame* modes, select your hardware profile (`reTerminal Spectra E6`, `Waveshare 7.3"`, `Waveshare 5.65"`, or `Generic`), pick a dithering method, output format (`PNG`, `BMP 8-bit`, `BMP 24-bit`), saturation boost, auto-update interval, and ESP Push / MQTT settings.
-* **Weather Tab:** Pick your primary provider, enter API credentials if required, search for your city (or enter Latitude/Longitude manually), add supplemental providers (e.g., Open-Meteo for `uvi` or AQICN for `aqi`), choose `°C` or `°F`, toggle Sunrise/Sunset and Day/Night forecast icons, and customize daily forecast colors.
-* **Photos Tab:** Choose Random or Sequential photo order, upload/delete images, or click display on a specific photo to render it immediately.
-* **Advanced Graph Editor:** Toggle hourly series, customize colors/widths/fills, link axes, overlay wind direction arrows or weather symbols, and configure legends and day/night shading.
+* **Dashboard:** Switch between *Weather Station* and *Photo Frame* modes, see the current status, preview the output and run **Update display** (optionally forcing a fresh weather fetch). The quick dither bar re-dithers the last render.
+* **Weather:** Pick your primary provider (only the credentials it needs are shown), search for your city (or enter Latitude/Longitude), add supplemental providers (e.g., Open-Meteo for `uvi` or AQICN for `aqi`), choose `°C` or `°F`, pick icon packs, current/daily details, the classic or strip daily style and its colours.
+* **Graph:** Toggle hourly series, customize colors/widths/fills and axes, link axes, overlay wind direction arrows or weather symbols, and configure legends and day/night shading.
+* **Photos:** Choose Random or Sequential photo order, drag & drop uploads (with progress), delete images, or display a specific photo immediately.
+* **Hardware:** Hardware profile (`reTerminal Spectra E6`, `Waveshare 7.3"`, `Waveshare 5.65"`, or `Generic` with custom size), dithering, output format (with a warning when the format does not suit the panel), saturation, auto-update interval, ESP push and MQTT.
+* **Logs:** Recent log entries, filterable by level.
 
-> **Note:** All changes made in the Web UI are automatically saved to `config/config.local.yaml`, leaving the tracked `config/config.yaml` untouched as defaults. You can also override the base config path via the `CONFIG_PATH` environment variable.
+> **Note:** All changes made in the Web UI are automatically saved to `config/config.local.yaml`, leaving the tracked `config/config.yaml` untouched as defaults. Override the base config path with `CONFIG_PATH` and the user config path with `USER_CONFIG_PATH`. Older user configs (`hardware:` key, `owm`/`AQICN` provider ids) are migrated automatically on load.
 
 ---
 
@@ -171,7 +173,22 @@ Navigate to `http://localhost:8000` to configure your display:
 | `/image` | `GET` | Serves the latest dithered image (`PNG` or `BMP`) with `no-cache` headers for ESP32 pull clients. |
 | `/image/source` | `GET` | Serves the latest pre-dithered RGB source PNG for previewing. |
 | `/image/dithered` | `GET` | Serves the latest quantized/dithered preview image. |
-| `/trigger_now` | `POST` | Immediately generates a new weather/photo image (and pushes to ESP32 if push is enabled). |
+| `/trigger_now` | `POST` | Legacy trigger (e.g. Home Assistant): generates a new image (and pushes to the ESP32 if enabled), then redirects to the UI. |
+| `/photos/{name}` | `GET` | Serves an uploaded photo (thumbnails in the UI). |
+
+The Web UI uses a JSON API under `/api`. Failures return a non-2xx status with an `error` message.
+
+| Endpoint | Method | Description |
+| :--- | :---: | :--- |
+| `/api/status` | `GET` | Mode, panel, provider, missing credentials, last update/result, stale-preview flag, MQTT and error counts. |
+| `/api/display/refresh?force=true` | `POST` | Runs an update now (`force` bypasses the weather cache). Returns `502` with the reason and recent errors on failure. |
+| `/api/dither` | `POST` | Re-dithers the last render (`method`, `saturation_boost` 0–4). `409` if nothing was rendered yet. |
+| `/api/settings` | `POST` | Saves the settings form. Returns validation `warnings` and the new status. |
+| `/api/cities?q=` | `GET` | City search (Open-Meteo geocoding). |
+| `/api/photos` | `GET` / `POST` | Lists photos / uploads `files` (images only, max 25 MB each). |
+| `/api/photos/{name}/display` | `POST` | Shows a specific photo now. |
+| `/api/photos/{name}` | `DELETE` | Deletes a photo. |
+| `/api/logs?since=&level=warning\|error` | `GET` / `DELETE` | Reads / clears the in-memory log. |
 
 ### MQTT Topics
 | Topic | Component | Payload / Purpose |
@@ -212,19 +229,22 @@ The table below reflects the parameters **implemented and parsed** by each provi
 
 ## Customization & Development
 
-* **Fonts:** `backend/image_generator.py` uses `Arial` on Windows and `Liberation Sans` (`fonts-liberation`) on Linux/Docker. Update `font_path` and `bold_font_path` in `generate_weather_image()` to use custom TrueType fonts.
+* **Fonts:** `backend/render_common.py` (`FONT_PATHS`, `FONT_SIZES`) uses `Arial` on Windows and `Liberation Sans` (`fonts-liberation`) on Linux/Docker, falling back to Pillow's default font. Edit those to use custom TrueType fonts.
+* **Code layout:** `backend/image_generator.py` (screen layout), `backend/hourly_graph_renderer.py` (hourly graph), `backend/providers/registry.py` (provider list, credentials and aliases: add new providers here), `backend/config_form_parser.py` (settings form validation), `app/api_routes.py` + `app/services.py` (web API), `app/static/js/` (UI modules).
 * **Display Drivers & Palettes:** Add or tune hardware color palettes and dithering kernels in `backend/dither.py` and `backend/display_drivers.py`.
-* **Running Tests:** Unit and rendering tests are located in `test/`:
+* **Running Tests:** The offline unit, rendering and API tests are in `test/` (no network needed):
   ```bash
-  python -m unittest discover -s test
+  pip install pytest httpx
+  python -m pytest
   ```
+  Live provider probes that call the real APIs are in `scripts/` and are run manually, e.g. `python scripts/probe_all_providers.py`.
 
 ## Troubleshooting
 
-* **Check System Logs First:** Expand the **System Logs** card at the bottom of the Web UI—it surfaces provider HTTP errors (401/403/429), config issues, and image generation errors directly in the browser.
-* **reTerminal / GxEPD2 Not Drawing Image:** Ensure **Output** in the General tab is set to `BMP 8-bit` or `BMP 24-bit` (not `PNG`), and verify `http://<SERVER_IP>:8000/image` is reachable from the ESP32's subnet.
+* **Check System Logs First:** Open the **Logs** view in the Web UI (the sidebar badge counts errors)—it surfaces provider HTTP errors (401/403/429), config issues, and image generation errors directly in the browser.
+* **reTerminal / GxEPD2 Not Drawing Image:** Ensure **Output format** in the Hardware view is set to `BMP 8-bit` or `BMP 24-bit` (not `PNG`; the UI warns about this), and verify `http://<SERVER_IP>:8000/image` is reachable from the ESP32's subnet. The firmware reports `Invalid BMP Format (Check Output Setting)` as its MQTT status when it receives something else.
 * **Wrong Local Time on Graph / Sunrise-Sunset:** In Docker, verify the `TZ` environment variable in `docker-compose.yaml` matches your timezone (e.g., `TZ=Europe/Stockholm` or `TZ=America/New_York`). Locally, ensure `tzdata` is installed (`pip install -r requirements.txt`).
-* **Missing or Corrupted Weather Icons:** Delete the cached icons inside `cache/icon_cache/` and click **Update Now** in the Web UI to re-download them.
+* **Missing or Corrupted Weather Icons:** Delete the cached icons inside `cache/icon_cache/` and click **Update display** in the Web UI to re-download them.
 * **API Errors:** Double-check API keys in the **Weather** tab (OpenWeatherMap requires an active *One Call API 3.0* subscription; Google Weather API requires billing enabled on Google Cloud and may incur usage costs).
 
 ## Contributing

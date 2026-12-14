@@ -1,17 +1,16 @@
 import os
 import sys
 import unittest
-from PIL import Image, ImageDraw, ImageFont
+from PIL import ImageFont
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BACKEND_DIR = os.path.join(PROJECT_ROOT, "backend")
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
-import image_generator
 from weather_provider_base import DailyDataPoint
 from weather_data_parser import WeatherData
-from image_generator import create_daily_forecast_display
+from image_generator import WeatherImageRenderer
 
 class TestDailyForecastRendering(unittest.TestCase):
     def setUp(self):
@@ -45,49 +44,34 @@ class TestDailyForecastRendering(unittest.TestCase):
         self.icon_cache = os.path.join(PROJECT_ROOT, "cache", "icon_cache")
         os.makedirs(self.icon_cache, exist_ok=True)
 
+    def _render(self, config):
+        renderer = WeatherImageRenderer(800, 480, config, PROJECT_ROOT, icon_cache_path=self.icon_cache,
+                                        color_palette=self.colors | {'bg': (255, 255, 255)}, fonts=self.fonts)
+        renderer.display_icons = 'open-meteo'
+        renderer.draw_daily_classic(self.parsed.daily, 'C')
+        return renderer.canvas
+
     def test_rendering_single_and_dual_icon_modes(self):
-        # 1. Standard mode
-        canvas_standard = Image.new("RGBA", (800, 480), (255, 255, 255, 255))
-        image_generator.image_canvas = canvas_standard
-        image_generator.draw_context = ImageDraw.Draw(canvas_standard)
-
-        config_standard = {
-            'daily_forecast_day_night': False,
-            'daily_forecast_display_details': ['temp', 'rain', 'wind', 'uvi']
-        }
-        create_daily_forecast_display(
-            weather_data_daily=self.parsed.daily,
-            temperature_unit_pref='C',
-            project_root_path=PROJECT_ROOT,
-            icon_provider_preference='open-meteo',
-            app_config=config_standard,
-            fonts=self.fonts,
-            colors=self.colors,
-            icon_cache_path=self.icon_cache
-        )
-
-        # 2. Day/Night mode
-        canvas_dn = Image.new("RGBA", (800, 480), (255, 255, 255, 255))
-        image_generator.image_canvas = canvas_dn
-        image_generator.draw_context = ImageDraw.Draw(canvas_dn)
-
-        config_dn = {
-            'daily_forecast_day_night': True,
-            'daily_forecast_display_details': ['temp', 'rain', 'wind', 'uvi']
-        }
-        create_daily_forecast_display(
-            weather_data_daily=self.parsed.daily,
-            temperature_unit_pref='C',
-            project_root_path=PROJECT_ROOT,
-            icon_provider_preference='open-meteo',
-            app_config=config_dn,
-            fonts=self.fonts,
-            colors=self.colors,
-            icon_cache_path=self.icon_cache
-        )
-
+        details = ['temp', 'rain', 'wind', 'uvi']
+        canvas_standard = self._render({'daily_forecast_day_night': False, 'daily_forecast_display_details': details})
+        canvas_dn = self._render({'daily_forecast_day_night': True, 'daily_forecast_display_details': details})
         self.assertEqual(canvas_standard.size, (800, 480))
         self.assertEqual(canvas_dn.size, (800, 480))
+
+    def test_daily_aqi_line_is_drawn(self):
+        """Regression: the daily 'AQI' checkbox (aqi_pm25) used to have no renderer branch."""
+        for day in self.parsed.daily:
+            day['aqi_pm25_avg'] = 42
+        aqi_color = (128, 0, 128)
+        cfg = {'daily_forecast_display_details': ['aqi_pm25'], 'daily_forecast_colors': {'aqi': aqi_color}}
+        with_aqi = self._render(cfg)
+        without = self._render({'daily_forecast_display_details': []})
+
+        def purple_pixels(img):  # anti-aliased text: match the hue, not the exact colour
+            return sum(1 for r, g, b in img.convert("RGB").getdata() if abs(r - b) < 8 and r - g > 60)
+        self.assertGreater(purple_pixels(with_aqi), 20)
+        self.assertEqual(purple_pixels(without), 0)
+
 
 if __name__ == '__main__':
     unittest.main()

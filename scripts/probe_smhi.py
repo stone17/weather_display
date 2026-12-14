@@ -3,7 +3,7 @@ import aiohttp
 import json
 from datetime import datetime, timezone
 
-async def test_smhi_debug():
+async def probe_smhi():
     lat_str = "55.70584"
     lon_str = "13.19321"
     url = f"https://opendata-download-metfcst.smhi.se/api/category/snow1g/version/1/geotype/point/lon/{lon_str}/lat/{lat_str}/data.json"
@@ -43,4 +43,4 @@ async def test_smhi_debug():
         print(f"Last timestamp  (Newest): {times[-1]}")
 
 if __name__ == "__main__":
-    asyncio.run(test_smhi_debug())
+    asyncio.run(probe_smhi())

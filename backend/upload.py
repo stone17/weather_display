@@ -6,9 +6,10 @@ import logging
 import sys
 import os
 from PIL import Image
-from io import BytesIO
 import traceback
 import json
+
+logger = logging.getLogger(__name__)
 
 # Configuration
 DEFAULT_UPLOAD_URL = "/" #do not change
@@ -78,7 +79,7 @@ def upload_processed_data(data, width, height, esp_ip, upload_url):
                 #logger.info(f"EPD command sent successfully on attempt {attempt+1}")
                 break
             except requests.exceptions.RequestException as e:
-                #logger.warning(f"Error sending EPD command (attempt {attempt+1}/{RETRIES}): {e}")
+                logger.warning(f"Error sending EPD command (attempt {attempt+1}/{RETRIES}): {e}")
                 if attempt == RETRIES - 1:
                     #logger.error(traceback.format_exc())
                     raise
@@ -102,17 +103,14 @@ def upload_processed_data(data, width, height, esp_ip, upload_url):
         response = session.post(url_prefix + "SHOW_", timeout=TIMEOUT, headers=headers)
         response.raise_for_status()
         #logger.info("Image uploaded successfully!")
-        print(f"Total chunks sent: {chunk_counter}")
+        logger.info(f"ESP push complete: {chunk_counter} chunks sent.")
         return True
 
     except requests.exceptions.RequestException as e:
-        #logger.error(f"Upload failed: {e}")
-        #logger.error(traceback.format_exc())
+        logger.error(f"ESP push to {esp_ip} failed: {e}")
         return False
     except Exception as e:
-        # Use basic print for exceptions if logger not configured
-        print(f"An unexpected error occurred: {e}")
-        traceback.print_exc()
+        logger.error(f"Unexpected error during ESP push to {esp_ip}: {e}", exc_info=True)
         return False
 
 
@@ -159,7 +157,7 @@ def send_chunk(session, url_prefix, chunk_data, px_ind, st_ind, is_last_chunk=Fa
             #logger.debug(f"Chunk sent successfully (attempt {attempt + 1})")
             return st_ind, px_ind  # Return here after a successful send
         except requests.exceptions.RequestException as e:
-            #logger.warning(f"Error sending chunk (attempt {attempt + 1}/{RETRIES}): {e}")
+            logger.warning(f"Error sending chunk (attempt {attempt + 1}/{RETRIES}): {e}")
             if attempt == RETRIES - 1:
                 #logger.error(traceback.format_exc())
                 raise

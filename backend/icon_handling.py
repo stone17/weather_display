@@ -1,6 +1,9 @@
 # icon_handling.py
 import os
 import requests
+import logging
+
+logger = logging.getLogger(__name__)
 
 GOOGLE_ICON_BASE_URL = "https://maps.gstatic.com/weather/v1/"
 OWM_ICON_BASE_URL = "http://openweathermap.org/img/w/"
@@ -62,7 +65,7 @@ def download_and_cache_icon(owm_icon_code, provider, project_root_path, icon_cac
     'provider' can be "openweathermap" or "google".
     """
     if not owm_icon_code or owm_icon_code == 'na':
-        print(f"Skipping download for invalid OWM icon code: {owm_icon_code}")
+        logger.debug(f"Skipping download for invalid OWM icon code: {owm_icon_code}")
         # Optionally, return a path to a default placeholder icon here
         return None
 
@@ -96,13 +99,13 @@ def download_and_cache_icon(owm_icon_code, provider, project_root_path, icon_cac
         icon_url = f"{METEOMATICS_ICON_BASE_URL}{meteomatics_filename}"
         icon_filename = f"meteomatics_{meteomatics_filename}"
     else:
-        print(f"Unsupported icon provider: {provider}. Defaulting to OWM icon.")
+        logger.warning(f"Unsupported icon provider: {provider}. Defaulting to OWM icon.")
         # Fallback to OWM if provider is unknown
         icon_url = f"{OWM_ICON_BASE_URL}{owm_icon_code}.png" # Defaulting to OWM png
         icon_filename = f"owm_{owm_icon_code}.png"
 
     if not icon_url or not icon_filename: # Should not happen if logic above is correct
-        print(f"Could not determine icon URL or filename for {owm_icon_code} with provider {provider}")
+        logger.warning(f"Could not determine icon URL or filename for {owm_icon_code} with provider {provider}")
         return None
 
     icon_path = os.path.join(full_icon_cache_dir, icon_filename)
@@ -110,18 +113,18 @@ def download_and_cache_icon(owm_icon_code, provider, project_root_path, icon_cac
     if os.path.exists(icon_path):
         return icon_path
 
-    print(f"Downloading icon from: {icon_url}")
+    logger.debug(f"Downloading icon from: {icon_url}")
     try:
         response = requests.get(icon_url, timeout=15)
         response.raise_for_status()
         with open(icon_path, 'wb') as f:
             f.write(response.content)
-        print(f"Icon downloaded and cached: {icon_path}")
+        logger.debug(f"Icon downloaded and cached: {icon_path}")
         return icon_path
     except requests.exceptions.RequestException as e:
-        print(f"Error downloading icon {owm_icon_code} (provider: {provider}) from {icon_url}: {e}")
+        logger.error(f"Error downloading icon {owm_icon_code} (provider: {provider}) from {icon_url}: {e}")
     except OSError as e:
-        print(f"Error saving icon {owm_icon_code} (provider: {provider}) to {icon_path}: {e}")
+        logger.error(f"Error saving icon {owm_icon_code} (provider: {provider}) to {icon_path}: {e}")
     except Exception as e:
-        print(f"Unexpected error for icon {owm_icon_code} (provider: {provider}): {e}")
+        logger.error(f"Unexpected error for icon {owm_icon_code} (provider: {provider}): {e}")
     return None

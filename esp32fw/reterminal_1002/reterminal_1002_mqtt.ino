@@ -133,8 +133,9 @@ uint16_t findNearestColor(uint8_t r, uint8_t g, uint8_t b) {
 // ==========================================
 // ===        HELPER FUNCTIONS            ===
 // ==========================================
-uint16_t read16(File &f) { uint16_t r; f.read((uint8_t *)&r, 2); return r; }
-uint32_t read32(File &f) { uint32_t r; f.read((uint8_t *)&r, 4); return r; }
+// Zero on a short read, so a truncated header fails validation instead of yielding garbage.
+uint16_t read16(File &f) { uint16_t r = 0; if (f.read((uint8_t *)&r, 2) != 2) return 0; return r; }
+uint32_t read32(File &f) { uint32_t r = 0; if (f.read((uint8_t *)&r, 4) != 4) return 0; return r; }
 
 // Failure Screen (Built-in Font)
 void drawFailureScreen() {
@@ -167,11 +168,17 @@ bool downloadImage(const char* url) {
     if (code == HTTP_CODE_OK) {
         if (LittleFS.exists(CACHE_FILENAME)) LittleFS.remove(CACHE_FILENAME);
         File f = LittleFS.open(CACHE_FILENAME, "w");
-        if (!f) return false;
-        http.writeToStream(&f);
+        if (!f) { Serial.println("[HTTP] Cannot open cache file"); http.end(); return false; }
+        int expected = http.getSize();  // -1 when the server does not send Content-Length
+        int written = http.writeToStream(&f);
         f.close();
         http.end();
-        Serial.println("[HTTP] Success");
+        if (written <= 0 || (expected > 0 && written != expected)) {
+            Serial.printf("[HTTP] Incomplete download: %d of %d bytes\n", written, expected);
+            LittleFS.remove(CACHE_FILENAME);
+            return false;
+        }
+        Serial.printf("[HTTP] Success (%d bytes)\n", written);
         return true;
     }
     Serial.printf("[HTTP] Failed Code: %d\n", code);
@@ -180,23 +187,44 @@ bool downloadImage(const char* url) {
 }
 
 // === STRICT ROW-BY-ROW BMP DRAWER ===
-void drawBmpStream(const char *filename) {
+// Returns false (without touching the panel) when the file is not an uncompressed 8/24-bit BMP,
+// e.g. when the server's output format is still set to PNG.
+bool drawBmpStream(const char *filename) {
     File bmpFile = LittleFS.open(filename, "r");
-    if (!bmpFile) { Serial.println("[BMP] Open Failed"); return; }
+    if (!bmpFile) { Serial.println("[BMP] Open Failed"); return false; }
 
-    if (read16(bmpFile) != 0x4D42) { Serial.println("[BMP] Bad Sig"); bmpFile.close(); return; }
+    if (read16(bmpFile) != 0x4D42) { Serial.println("[BMP] Bad Sig (not a BMP - check output format)"); bmpFile.close(); return false; }
     read32(bmpFile); read32(bmpFile); 
     uint32_t bmpImageoffset = read32(bmpFile);
-    read32(bmpFile); 
+    uint32_t headerSize = read32(bmpFile);
     int32_t bmpWidth = read32(bmpFile);
     int32_t bmpHeight = read32(bmpFile);
     read16(bmpFile); 
     uint16_t bmpDepth = read16(bmpFile);
+    uint32_t bmpCompression = read32(bmpFile);
+
+    if (bmpDepth != 8 && bmpDepth != 24) {
+        Serial.printf("[BMP] Unsupported depth %u (need 8 or 24)\n", bmpDepth);
+        bmpFile.close(); return false;
+    }
+    if (bmpCompression != 0) {
+        Serial.printf("[BMP] Compressed BMP (type %u) not supported\n", (unsigned)bmpCompression);
+        bmpFile.close(); return false;
+    }
+    if (bmpWidth <= 0 || bmpHeight == 0) {
+        Serial.println("[BMP] Invalid dimensions");
+        bmpFile.close(); return false;
+    }
 
     // Row padding to 4 bytes
     uint32_t rowSize = (bmpWidth * bmpDepth / 8 + 3) & ~3;
+    uint32_t absHeight = bmpHeight < 0 ? -bmpHeight : bmpHeight;
+    if (bmpImageoffset + rowSize * absHeight > bmpFile.size()) {
+        Serial.println("[BMP] File is truncated");
+        bmpFile.close(); return false;
+    }
     uint8_t* sdbuffer = (uint8_t*)malloc(rowSize);
-    if (!sdbuffer) { Serial.println("[BMP] RAM Fail"); bmpFile.close(); return; }
+    if (!sdbuffer) { Serial.println("[BMP] RAM Fail"); bmpFile.close(); return false; }
 
     bool flip = true;
     if (bmpHeight < 0) { bmpHeight = -bmpHeight; flip = false; }
@@ -204,7 +232,7 @@ void drawBmpStream(const char *filename) {
     // Read Palette (8-bit) - Converts BGR file data to RGB internal
     uint8_t filePalette[256][3];
     if (bmpDepth == 8) {
-        bmpFile.seek(54);
+        bmpFile.seek(14 + headerSize);  // palette follows the info header
         for (int i=0; i<256; i++) {
             filePalette[i][2] = bmpFile.read(); // Blue
             filePalette[i][1] = bmpFile.read(); // Green
@@ -249,6 +277,7 @@ void drawBmpStream(const char *filename) {
     free(sdbuffer);
     bmpFile.close();
     display.hibernate(); 
+    return true;
 }
 
 // ==========================================
@@ -380,11 +409,15 @@ void performUpdate() {
     if (downloadImage(currentImageUrl.c_str())) {
         lastStatus = "Drawing";
         publishStatus();
-        drawBmpStream(CACHE_FILENAME);
-        lastStatus = "Idle";
-        Serial.println("[SYS] Success");
-        lastSuccessfulUpdate = millis();
-        inFailureMode = false;
+        if (drawBmpStream(CACHE_FILENAME)) {
+            lastStatus = "Idle";
+            Serial.println("[SYS] Success");
+            lastSuccessfulUpdate = millis();
+            inFailureMode = false;
+        } else {
+            lastStatus = "Invalid BMP Format (Check Output Setting)";
+            Serial.println("[SYS] Invalid BMP Format (Check Output Setting)");
+        }
     } else {
         lastStatus = "Download Failed";
         Serial.println("[SYS] Download Failed");

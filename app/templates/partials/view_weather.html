@@ -1,0 +1,190 @@
+<input type="hidden" name="weather_form_present" value="1">
+<input type="hidden" name="strip_form_present" value="1">
+<div class="view-header">
+    <h1 class="view-title">Weather &amp; Forecast</h1>
+    <p class="view-subtitle">Location, data sources and what the weather screen shows.</p>
+</div>
+
+<div class="card-grid card-grid-2">
+    <div class="panel">
+        <div class="panel-header"><span><i class="bi bi-geo-alt"></i> Location</span></div>
+        <div class="panel-body">
+            <label class="form-label" for="citySearchInput">Find a city</label>
+            <div class="city-search">
+                <div class="input-group input-group-sm">
+                    <input type="search" class="form-control" id="citySearchInput" placeholder="e.g. Stockholm" data-autosave-ignore>
+                    <button class="btn btn-outline-primary" type="button" id="citySearchBtn"><i class="bi bi-search"></i> Search</button>
+                </div>
+                <div class="city-results" id="cityResults" role="listbox" hidden></div>
+            </div>
+            <div class="row g-2 mt-1">
+                <div class="col-6">
+                    <label class="form-label" for="inputLatitude">Latitude</label>
+                    <input type="number" step="any" min="-90" max="90" class="form-control form-control-sm" id="inputLatitude" name="latitude" value="{{ config.get('latitude', '') }}">
+                </div>
+                <div class="col-6">
+                    <label class="form-label" for="inputLongitude">Longitude</label>
+                    <input type="number" step="any" min="-180" max="180" class="form-control form-control-sm" id="inputLongitude" name="longitude" value="{{ config.get('longitude', '') }}">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="panel">
+        <div class="panel-header"><span><i class="bi bi-cloud-download"></i> Weather provider</span></div>
+        <div class="panel-body">
+            <label class="form-label" for="weatherProviderSelect">Main provider</label>
+            <select class="form-select form-select-sm" name="weather_provider" id="weatherProviderSelect">
+                {% for p in providers if p.primary %}
+                <option value="{{ p.id }}" data-note="{{ p.note }}" {% if config.get('weather_provider') == p.id %}selected{% endif %}>{{ p.label }}</option>
+                {% endfor %}
+            </select>
+            <p class="hint" id="providerNote"></p>
+
+            <div class="credentials" id="credentials">
+                {% for key, label in credential_labels.items() %}
+                {% set is_secret = 'password' in key or 'key' in key or 'token' in key %}
+                <div class="credential-row" data-credential="{{ key }}" hidden>
+                    <label class="form-label" for="cred_{{ key }}">{{ label }}</label>
+                    <div class="input-group input-group-sm">
+                        <input type="{{ 'password' if is_secret else 'text' }}" class="form-control" id="cred_{{ key }}" name="{{ key }}" value="{{ config.get(key, '') }}" autocomplete="off" spellcheck="false">
+                        {% if is_secret %}
+                        <button type="button" class="btn btn-outline-secondary" data-action="toggle-secret" aria-label="Show or hide {{ label }}"><i class="bi bi-eye"></i></button>
+                        {% endif %}
+                    </div>
+                    <div class="field-warning" data-credential-warning hidden>Not configured yet.</div>
+                </div>
+                {% endfor %}
+            </div>
+
+            <div class="row g-2 mt-1">
+                <div class="col-6">
+                    <label class="form-label" for="iconPackDisplay">Main/daily icons</label>
+                    <select class="form-select form-select-sm" name="icon_provider_display" id="iconPackDisplay">
+                        {% for value, label in icon_packs.items() %}
+                        <option value="{{ value }}" {% if config.get('icon_provider_display', 'openweathermap') == value %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-6">
+                    <label class="form-label" for="iconPackGraph">Graph icons</label>
+                    <select class="form-select form-select-sm" name="icon_provider_graph" id="iconPackGraph">
+                        {% for value, label in icon_packs.items() %}
+                        <option value="{{ value }}" {% if config.get('icon_provider_graph', 'openweathermap') == value %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="panel">
+    <div class="panel-header">
+        <span><i class="bi bi-layers"></i> Supplemental data</span>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-action="add-supp"><i class="bi bi-plus-lg"></i> Add provider</button>
+    </div>
+    <div class="panel-body">
+        <p class="hint">Fill in or override single parameters (e.g. UV index or air quality) from another provider.</p>
+        <div id="suppProvidersList">
+            {% for supp in config.get('supplemental_providers', []) %}
+            {% with idx=loop.index0 %}{% include 'partials/supp_provider_row.html' %}{% endwith %}
+            {% endfor %}
+        </div>
+    </div>
+</div>
+
+<div class="card-grid card-grid-2">
+    <div class="panel">
+        <div class="panel-header"><span><i class="bi bi-thermometer-half"></i> Units &amp; current weather</span></div>
+        <div class="panel-body">
+            <div class="row g-2">
+                <div class="col-6">
+                    <label class="form-label" for="tempUnit">Temperature unit</label>
+                    <select class="form-select form-select-sm" name="temperature_unit" id="tempUnit">
+                        <option value="C" {% if config.get('temperature_unit', 'C') == 'C' %}selected{% endif %}>Celsius (°C)</option>
+                        <option value="F" {% if config.get('temperature_unit') == 'F' %}selected{% endif %}>Fahrenheit (°F)</option>
+                    </select>
+                </div>
+                <div class="col-6">
+                    <label class="form-label" for="cacheMinutes">Cache (minutes)</label>
+                    <input type="number" min="0" max="1440" class="form-control form-control-sm" id="cacheMinutes" name="cache_duration_minutes" value="{{ config.get('cache_duration_minutes', 60) }}">
+                </div>
+            </div>
+            <label class="form-label mt-2">Current weather details</label>
+            <div class="check-row">
+                {% set cur = config.get('current_weather_display_details', []) %}
+                {% for value, label in current_details %}
+                <label class="form-check form-check-inline small m-0">
+                    <input class="form-check-input" type="checkbox" name="current_weather_display_details" value="{{ value }}" {% if value in cur %}checked{% endif %}>
+                    <span class="form-check-label">{{ label }}</span>
+                </label>
+                {% endfor %}
+                <label class="form-check form-check-inline small m-0">
+                    <input class="form-check-input" type="checkbox" name="show_sunrise_sunset" value="true" {% if config.get('show_sunrise_sunset') %}checked{% endif %}>
+                    <span class="form-check-label">Sunrise/sunset</span>
+                </label>
+            </div>
+        </div>
+    </div>
+
+    <div class="panel">
+        <div class="panel-header"><span><i class="bi bi-calendar-week"></i> Daily forecast</span></div>
+        <div class="panel-body">
+            {% set style = config.get('daily_forecast_style', 'classic') %}
+            <div class="segmented segmented-block" role="radiogroup" aria-label="Daily forecast style">
+                <label><input type="radio" name="daily_forecast_style" value="classic" {% if style != 'strip' %}checked{% endif %}><span>Classic</span></label>
+                <label><input type="radio" name="daily_forecast_style" value="strip" {% if style == 'strip' %}checked{% endif %}><span>Strip</span></label>
+            </div>
+
+            <div data-style-panel="classic" {% if style == 'strip' %}hidden{% endif %}>
+                <p class="hint">Icons with detail lines per day.</p>
+                <div class="check-row">
+                    {% set daily = config.get('daily_forecast_display_details', []) %}
+                    {% for value, label in daily_details %}
+                    <label class="form-check form-check-inline small m-0">
+                        <input class="form-check-input" type="checkbox" name="daily_forecast_display_details" value="{{ value }}" {% if value in daily %}checked{% endif %}>
+                        <span class="form-check-label">{{ label }}</span>
+                    </label>
+                    {% endfor %}
+                    <label class="form-check form-check-inline small m-0">
+                        <input class="form-check-input" type="checkbox" name="daily_forecast_day_night" value="true" {% if config.get('daily_forecast_day_night') %}checked{% endif %}>
+                        <span class="form-check-label">Day/night icons</span>
+                    </label>
+                </div>
+                <label class="form-label mt-2">Colours</label>
+                <div class="color-grid">
+                    {% for field, label, value in daily_colors %}
+                    <label class="color-field"><input type="color" name="{{ field }}" value="{{ value }}"><span>{{ label }}</span></label>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <div data-style-panel="strip" {% if style != 'strip' %}hidden{% endif %}>
+                <p class="hint">Coloured day panels with a continuous temperature curve.</p>
+                <div class="check-row">
+                    {% for flag, label, checked in strip_flags %}
+                    <label class="form-check form-check-inline small m-0">
+                        <input class="form-check-input" type="checkbox" name="strip_{{ flag }}" value="true" id="strip_{{ flag }}" {% if checked %}checked{% endif %}>
+                        <span class="form-check-label">{{ label }}</span>
+                    </label>
+                    {% endfor %}
+                </div>
+                <label class="form-label mt-2">Colours</label>
+                <div class="color-grid">
+                    {% for key, label, value in strip_colors %}
+                    <label class="color-field"><input type="color" name="strip_color_{{ key }}" value="{{ value }}"><span>{{ label }}</span></label>
+                    {% endfor %}
+                </div>
+                <div class="row g-2 mt-1">
+                    {% for key, label, step, lo, hi, value in strip_numbers %}
+                    <div class="col-6 col-md-4">
+                        <label class="form-label" for="strip_{{ key }}_input">{{ label }}</label>
+                        <input type="number" step="{{ step }}" min="{{ lo }}" {% if hi is not none %}max="{{ hi }}"{% endif %} class="form-control form-control-sm" id="strip_{{ key }}_input" name="strip_{{ key }}" value="{{ value if value is not none else '' }}" {% if key == 'rain_full_scale_mm' %}placeholder="main graph"{% endif %}>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

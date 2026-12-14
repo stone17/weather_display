@@ -1,0 +1,22 @@
+<div class="view-header">
+    <h1 class="view-title">System Logs</h1>
+    <p class="view-subtitle">Recent messages from the server, providers and renderer (secrets are masked).</p>
+</div>
+
+<div class="panel">
+    <div class="panel-header">
+        <div class="segmented" data-log-filter>
+            <button type="button" data-level="" class="active">All</button>
+            <button type="button" data-level="warning">Warnings</button>
+            <button type="button" data-level="error">Errors</button>
+        </div>
+        <div class="d-flex gap-2">
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="refreshLogsBtn"><i class="bi bi-arrow-clockwise"></i> Refresh</button>
+            <button type="button" class="btn btn-sm btn-outline-danger" id="clearLogsBtn"><i class="bi bi-trash"></i> Clear</button>
+        </div>
+    </div>
+    <div class="panel-body p-0">
+        <ol class="log-list" id="logList" aria-live="polite"></ol>
+        <p class="preview-empty" id="logEmpty">No log entries.</p>
+    </div>
+</div>

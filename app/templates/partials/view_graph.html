@@ -1,0 +1,248 @@
+<input type="hidden" name="graph_form_present" value="1">
+{% set std_leg = legend.get('standard_legend', {}) %}
+{% set peak_leg = legend.get('peak_value_display', {}) %}
+{% set wa = graph.get('wind_arrows', {}) %}
+{% set dn = graph.get('day_night_highlight', {}) %}
+
+{% macro series_row(row) %}
+{% set p = 'series_' ~ row.param ~ '_' %}
+{% set c = row.conf %}
+<div class="series-row">
+    <div class="series-head">
+        <label class="series-toggle">
+            <input class="form-check-input" type="checkbox" name="{{ p }}enabled" value="true" {% if row.active %}checked{% endif %}>
+            <span>{{ row.label }}</span>
+        </label>
+        <input type="color" class="color-swatch" name="{{ p }}color" value="{{ row.color_value }}" title="{{ row.label }} colour">
+        <select class="form-select form-select-xs" name="{{ p }}axis" aria-label="{{ row.label }} axis">
+            {% for value, label in [('left', 'Left'), ('right', 'Right'), ('left_hidden', 'Left (hidden)'), ('right_hidden', 'Right (hidden)')] %}
+            <option value="{{ value }}" {% if row.axis_value == value %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+        <button type="button" class="btn btn-sm btn-icon" data-action="toggle-series" aria-expanded="false" title="More options"><i class="bi bi-sliders"></i></button>
+    </div>
+    <div class="series-details" hidden>
+        <div class="row g-2">
+            <div class="col-6 col-md-3">
+                <label class="form-label">Plot as</label>
+                <select class="form-select form-select-sm" name="{{ p }}fill">
+                    <option value="none" {% if row.fill == 'none' %}selected{% endif %}>Line</option>
+                    <option value="fill_to_zero" {% if row.fill == 'fill_to_zero' %}selected{% endif %}>Filled area</option>
+                    {% if row.param == 'wind_gust' %}
+                    <option value="fill_from_wind" {% if row.fill == 'fill_from_wind' %}selected{% endif %}>Line + band from wind</option>
+                    {% endif %}
+                </select>
+            </div>
+            {% if row.param == 'wind_gust' %}
+            <div class="col-6 col-md-3">
+                <label class="form-label">Band colour</label>
+                <input type="color" class="form-control form-control-sm form-control-color" name="{{ p }}band_color" value="{{ row.band_color }}">
+            </div>
+            {% endif %}
+            <div class="col-6 col-md-3">
+                <label class="form-label">Line style</label>
+                <select class="form-select form-select-sm" name="{{ p }}style">
+                    {% for value, label in [('solid', 'Solid'), ('dashed', 'Dashed'), ('dotted', 'Dotted'), ('dashdot', 'Dash-dot')] %}
+                    <option value="{{ value }}" {% if c.get('line_style', 'solid') == value %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label">Line width</label>
+                <input type="number" step="0.1" min="0" class="form-control form-control-sm" name="{{ p }}width" value="{{ c.get('linewidth', 2) }}">
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label">Legend label</label>
+                <input type="text" class="form-control form-control-sm" name="{{ p }}legend_label" value="{{ c.get('legend_label', row.label) }}">
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label">Axis label</label>
+                <input type="text" class="form-control form-control-sm" name="{{ p }}axis_label" value="{{ c.get('axis_label', '') }}" placeholder="none">
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label">Unit</label>
+                <input type="text" class="form-control form-control-sm" name="{{ p }}unit" value="{{ c.get('unit', '') }}">
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label">Share axis with</label>
+                <select class="form-select form-select-sm" name="{{ p }}linked_to">
+                    {% for value, label in link_targets if value != row.param %}
+                    <option value="{{ value }}" {% if row.linked_to == value %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label">Z-order / opacity</label>
+                <div class="input-group input-group-sm">
+                    <input type="number" step="0.1" class="form-control" name="{{ p }}zorder" value="{{ c.get('zorder', '') }}" placeholder="2" aria-label="Z-order">
+                    <input type="number" step="0.05" min="0" max="1" class="form-control" name="{{ p }}alpha" value="{{ c.get('alpha', '') }}" placeholder="0.3" aria-label="Opacity">
+                </div>
+            </div>
+            <div class="col-12 col-md-6">
+                <label class="form-label">Negative values colour</label>
+                <div class="input-group input-group-sm">
+                    <label class="input-group-text"><input class="form-check-input mt-0" type="checkbox" name="{{ p }}dual_color_enabled" value="true" {% if c.get('color_negative') %}checked{% endif %} aria-label="Use a different colour below zero"></label>
+                    <input type="color" class="form-control form-control-color" name="{{ p }}color_neg" value="{{ row.color_neg }}">
+                    <span class="input-group-text small">below 0</span>
+                </div>
+            </div>
+            <div class="col-12 col-md-6">
+                <label class="form-label">Range</label>
+                <div class="input-group input-group-sm">
+                    <select class="form-select" name="{{ p }}scale_mode" aria-label="Range mode">
+                        <option value="auto">Auto</option>
+                        <option value="manual" {% if c.get('scale_type') == 'manual_range' %}selected{% endif %}>Manual</option>
+                    </select>
+                    <input type="number" class="form-control" name="{{ p }}pad" value="{{ c.get('auto_pad_percent', 10) }}" title="Auto padding %" aria-label="Auto padding percent">
+                    <input type="number" step="any" class="form-control" name="{{ p }}min" value="{{ c.get('y_axis_min', '') }}" placeholder="Min" aria-label="Minimum">
+                    <input type="number" step="any" class="form-control" name="{{ p }}max" value="{{ c.get('y_axis_max', '') }}" placeholder="Max" aria-label="Maximum">
+                </div>
+            </div>
+        </div>
+        <div class="check-row mt-2">
+            <label class="form-check form-check-inline small m-0">
+                <input class="form-check-input" type="checkbox" name="{{ p }}peak" value="true" {% if c.get('show_peak_in_legend') %}checked{% endif %}>
+                <span class="form-check-label">Show peak value</span>
+            </label>
+            <label class="form-check form-check-inline small m-0">
+                <input class="form-check-input" type="checkbox" name="{{ p }}sym_enabled" value="true" {% if row.symbols.get('enabled') %}checked{% endif %}>
+                <span class="form-check-label">Weather icons on line</span>
+            </label>
+            <span class="input-group input-group-sm w-auto">
+                <span class="input-group-text">Size</span><input type="number" class="form-control compact-num" name="{{ p }}sym_size" value="{{ row.symbols.get('icon_size_pixels', 20) }}">
+                <span class="input-group-text">Offset</span><input type="number" class="form-control compact-num" name="{{ p }}sym_offset" value="{{ row.symbols.get('vertical_offset_pixels', 10) }}">
+                <span class="input-group-text">Every h</span><input type="number" min="1" class="form-control compact-num" name="{{ p }}sym_interval" value="{{ row.symbols.get('time_interval_hours', 4) }}">
+            </span>
+        </div>
+    </div>
+</div>
+{% endmacro %}
+
+<div class="view-header">
+    <h1 class="view-title">Graph Studio</h1>
+    <p class="view-subtitle">Series, axes and legends of the hourly graph.</p>
+</div>
+
+<div class="panel mini-preview">
+    <div class="panel-header"><span><i class="bi bi-image"></i> Preview</span>
+        <button type="button" class="btn btn-sm btn-outline-primary" data-action="update-display"><i class="bi bi-arrow-repeat"></i> Regenerate</button>
+    </div>
+    <div class="panel-body text-center">
+        <img src="/image/source" alt="Current source image" class="mini-preview-img" data-preview-img="source">
+    </div>
+</div>
+
+<div class="panel">
+    <div class="panel-header">
+        <div class="segmented" data-tabs="graphTabs">
+            <button type="button" data-tab="series" class="active">Series</button>
+            <button type="button" data-tab="wind">Wind</button>
+            <button type="button" data-tab="global">Axes &amp; legend</button>
+        </div>
+        <div class="input-group input-group-sm w-auto">
+            <span class="input-group-text">Range (h)</span>
+            <input type="number" min="1" max="240" class="form-control compact-num" name="graph_time_range_hours" value="{{ graph.get('graph_time_range_hours', 24) }}" aria-label="Graph range in hours">
+        </div>
+    </div>
+    <div class="panel-body" data-tab-group="graphTabs">
+        <div data-tab-panel="series">
+            {% for row in graph_rows if row.tab == 'standard' %}{{ series_row(row) }}{% endfor %}
+        </div>
+
+        <div data-tab-panel="wind" hidden>
+            <div class="sub-panel">
+                <label class="form-check form-switch">
+                    <input class="form-check-input" type="checkbox" name="wa_enabled" value="true" {% if wa.get('enabled') %}checked{% endif %}>
+                    <span class="form-check-label fw-semibold">Wind direction arrows</span>
+                </label>
+                <div class="inline-fields">
+                    <label class="color-field"><input type="color" name="wa_color" value="{{ to_hex(wa.get('color', '#000000')) }}"><span>Colour</span></label>
+                    <span class="input-group input-group-sm w-auto"><span class="input-group-text">Size</span>
+                        <input type="number" min="1" class="form-control compact-num" name="wa_size" value="{{ wa.get('size', 10) }}"></span>
+                </div>
+            </div>
+            {% for row in graph_rows if row.tab == 'wind' %}{{ series_row(row) }}{% endfor %}
+        </div>
+
+        <div data-tab-panel="global" hidden>
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <h2 class="section-title">Axes &amp; grid</h2>
+                    <div class="row g-2">
+                        <div class="col-4"><label class="form-label">Font size</label>
+                            <input type="number" min="4" max="48" class="form-control form-control-sm" name="base_font_size" value="{{ graph.get('base_font_size', 10) }}"></div>
+                        <div class="col-4"><label class="form-label">Time format</label>
+                            <input type="text" class="form-control form-control-sm" name="x_axis_time_format" value="{{ graph.get('x_axis_time_format', '%H:%M') }}"></div>
+                        <div class="col-4"><label class="form-label">Every (h)</label>
+                            <input type="number" min="1" class="form-control form-control-sm" name="x_axis_hour_interval" value="{{ graph.get('x_axis_hour_interval', 6) }}"></div>
+                        <div class="col-4"><label class="form-label">Tick rotation</label>
+                            <input type="number" min="-90" max="90" class="form-control form-control-sm" name="x_axis_tick_rotation" value="{{ graph.get('x_axis_tick_rotation', 0) }}"></div>
+                        <div class="col-4"><label class="form-label">Y ticks</label>
+                            <input type="number" min="2" max="20" class="form-control form-control-sm" name="y_axis_tick_bins" value="{{ graph.get('y_axis_tick_bins', 5) }}"></div>
+                    </div>
+                    <div class="check-row mt-2">
+                        {% for key, label in [('show_x_grid', 'X grid'), ('show_y_grid_left', 'Left Y grid'), ('show_y_grid_right', 'Right Y grid')] %}
+                        <label class="form-check form-check-inline small m-0">
+                            <input class="form-check-input" type="checkbox" name="{{ key }}" value="true" {% if graph.get(key, true) %}checked{% endif %}>
+                            <span class="form-check-label">{{ label }}</span>
+                        </label>
+                        {% endfor %}
+                    </div>
+                    <h2 class="section-title mt-3">Night shading</h2>
+                    <div class="inline-fields">
+                        <label class="form-check form-switch m-0">
+                            <input class="form-check-input" type="checkbox" name="dn_enabled" value="true" {% if dn.get('enabled') %}checked{% endif %}>
+                            <span class="form-check-label">Enabled</span>
+                        </label>
+                        <label class="color-field"><input type="color" name="dn_color" value="{{ to_hex(dn.get('color', '#D3D3D3')) }}"><span>Colour</span></label>
+                        <span class="input-group input-group-sm w-auto"><span class="input-group-text">Opacity</span>
+                            <input type="number" step="0.05" min="0" max="1" class="form-control compact-num" name="dn_alpha" value="{{ dn.get('alpha', 0.3) }}"></span>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <h2 class="section-title">Legend</h2>
+                    <div class="sub-panel" data-legend="peak">
+                        <label class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" name="peak_leg_enabled" value="true" id="peakLegendToggle" {% if peak_leg.get('enabled') %}checked{% endif %}>
+                            <span class="form-check-label fw-semibold">Peak value callouts</span>
+                        </label>
+                        <div class="row g-2">
+                            <div class="col-6"><select class="form-select form-select-sm" name="peak_leg_location" aria-label="Callout location">
+                                <option value="in_graph" {% if peak_leg.get('location') == 'in_graph' %}selected{% endif %}>Inside graph</option>
+                                <option value="above_graph" {% if peak_leg.get('location') == 'above_graph' %}selected{% endif %}>Above graph</option>
+                            </select></div>
+                            <div class="col-6"><select class="form-select form-select-sm" name="peak_leg_align" aria-label="Callout alignment">
+                                <option value="left" {% if peak_leg.get('horizontal_alignment') == 'left' %}selected{% endif %}>Left</option>
+                                <option value="right" {% if peak_leg.get('horizontal_alignment', 'right') == 'right' %}selected{% endif %}>Right</option>
+                            </select></div>
+                            <div class="col-6"><span class="input-group input-group-sm"><span class="input-group-text">Y</span>
+                                <input type="number" step="0.01" class="form-control" name="peak_leg_anchor_y" value="{{ peak_leg.get('axis_start_anchor_y', 0.97) }}" aria-label="Vertical anchor"></span></div>
+                            <div class="col-6"><label class="form-check small mt-1">
+                                <input class="form-check-input" type="checkbox" name="peak_leg_box" value="true" {% if (peak_leg.get('text_bbox') or {}).get('enabled') %}checked{% endif %}>
+                                <span class="form-check-label">Background box</span></label></div>
+                        </div>
+                    </div>
+                    <div class="sub-panel" data-legend="standard">
+                        <label class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" name="std_leg_enabled" value="true" {% if std_leg.get('enabled') %}checked{% endif %}>
+                            <span class="form-check-label fw-semibold">Standard legend</span>
+                        </label>
+                        <p class="field-warning" id="stdLegendOverridden" hidden>Hidden while peak value callouts are enabled.</p>
+                        <div class="row g-2">
+                            <div class="col-6"><select class="form-select form-select-sm" name="legend_position" aria-label="Legend position">
+                                {% for value, label in [('best', 'Best'), ('upper left', 'Top left'), ('upper right', 'Top right'), ('top', 'Above'), ('bottom', 'Below')] %}
+                                <option value="{{ value }}" {% if std_leg.get('position', 'best') == value %}selected{% endif %}>{{ label }}</option>
+                                {% endfor %}
+                            </select></div>
+                            <div class="col-6"><span class="input-group input-group-sm"><span class="input-group-text">Columns</span>
+                                <input type="number" min="1" max="10" class="form-control" name="legend_columns" value="{{ std_leg.get('columns', 2) }}" aria-label="Legend columns"></span></div>
+                            <div class="col-6"><label class="form-check small mt-1">
+                                <input class="form-check-input" type="checkbox" name="std_leg_frame" value="true" {% if std_leg.get('frame_on') %}checked{% endif %}>
+                                <span class="form-check-label">Frame</span></label></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

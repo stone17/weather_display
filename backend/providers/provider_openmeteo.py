@@ -5,6 +5,9 @@ import traceback
 import aiohttp
 
 from weather_provider_base import WeatherProvider, parse_iso_time, HourlyDataPoint, DailyDataPoint
+import logging
+
+logger = logging.getLogger(__name__)
 
 # --- Open-Meteo WMO CODE Mappings ---
 WMO_CODE_TO_OWM_ICON = {
@@ -173,7 +176,7 @@ def transform_open_meteo_data(om_json, lat, lon):
                 year, month, day_val = map(int, date_part_str.split('-'))
                 day_ts = int(datetime(year, month, day_val, 0, 0, 0, tzinfo=timezone.utc).timestamp())
             except ValueError:
-                print(f"Warning: Could not parse date string '{day_ts_str}' for Open-Meteo daily dt. Skipping.")
+                logger.warning(f"Warning: Could not parse date string '{day_ts_str}' for Open-Meteo daily dt. Skipping.")
                 continue
             temp_max = get_daily_val('temperature_2m_max', i, 0.0)
             temp_min = get_daily_val('temperature_2m_min', i, 0.0)
@@ -226,7 +229,7 @@ class OpenMeteoProvider(WeatherProvider):
         self.provider_name = "Open-Meteo"
 
     async def _fetch_from_api(self):
-        print(f"Fetching data from {self.provider_name}...")
+        logger.info(f"Fetching data from {self.provider_name}...")
         base_url = "https://api.open-meteo.com/v1/forecast"
         params = { "latitude": self.lat, "longitude": self.lon,
                    "current": ["temperature_2m", "relative_humidity_2m", "apparent_temperature", "is_day",
@@ -244,20 +247,18 @@ class OpenMeteoProvider(WeatherProvider):
         async with aiohttp.ClientSession() as session:
             try:
                 async with session.get(base_url, params=params, timeout=30) as response:
-                    print(f"Open-Meteo Response Status Code: {response.status}")
+                    logger.debug(f"Open-Meteo Response Status Code: {response.status}")
                     response.raise_for_status()
                     raw_data = await response.json()
-                    print(f"{self.provider_name} raw data fetched successfully.")
+                    logger.info(f"{self.provider_name} raw data fetched successfully.")
                     return transform_open_meteo_data(raw_data, self.lat, self.lon)
             except aiohttp.ClientError as e:
-                print(f"Error fetching {self.provider_name} data: {e}")
-                if response is not None: print(f"Response Body: {await response.text()}")
+                logger.error(f"Error fetching {self.provider_name} data: {e}")
                 return None
             except json.JSONDecodeError as e:
-                print(f"Error decoding {self.provider_name} JSON response: {e}")
-                if response is not None: print(f"Response Text: {await response.text()}")
+                logger.error(f"Error decoding {self.provider_name} JSON response: {e}")
                 return None
             except Exception as e:
-                print(f"An unexpected error occurred during {self.provider_name} fetch/transform: {e}")
-                traceback.print_exc()
+                logger.error(f"An unexpected error occurred during {self.provider_name} fetch/transform: {e}")
+                logger.debug(traceback.format_exc())
                 return None

@@ -5,7 +5,10 @@ import math
 import traceback
 import aiohttp
 
-from weather_provider_base import WeatherProvider, parse_iso_time, calculate_feels_like, HourlyDataPoint, DailyDataPoint
+from weather_provider_base import WeatherProvider, calculate_feels_like, HourlyDataPoint, DailyDataPoint
+import logging
+
+logger = logging.getLogger(__name__)
 
 # --- Meteomatics SYMBOL Mappings ---
 METEOMATICS_TO_OWM_ICON = {
@@ -49,9 +52,8 @@ METEOMATICS_SYMBOL_DESC = {
 
 def transform_meteomatics_data(meteomatics_json, lat, lon):
     from collections import defaultdict # Keep import local if only used here
-    from dataclasses import asdict # For converting dataclass to dict for 'current'
     if not meteomatics_json or 'data' not in meteomatics_json or not meteomatics_json['data']:
-        print("Error: Invalid or empty data received from Meteomatics.")
+        logger.error("Error: Invalid or empty data received from Meteomatics.")
         return None
     transformed_data = {'lat': lat, 'lon': lon, 'timezone': 'UTC', 'timezone_offset': 0,
                         'current': {}, 'hourly': [], 'daily': []}
@@ -227,9 +229,9 @@ class MeteomaticsProvider(WeatherProvider):
             raise ValueError("Meteomatics username and password are required.")
 
     async def _fetch_from_api(self):
-        print(f"Fetching data from {self.provider_name} (basic plan 10 params)...")
+        logger.info(f"Fetching data from {self.provider_name} (basic plan 10 params)...")
         base_url = "https://api.meteomatics.com"
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
         start_time = now.strftime('%Y-%m-%dT%H:%M:%SZ')
         end_time = (now + timedelta(days=5)).strftime('%Y-%m-%dT%H:%M:%SZ')
         parameters = ['t_2m:C', 'wind_speed_10m:ms', 'precip_1h:mm', 'weather_symbol_1h:idx', 'uv:idx',
@@ -239,20 +241,18 @@ class MeteomaticsProvider(WeatherProvider):
         async with aiohttp.ClientSession() as session:
             try:
                 async with session.get(api_url, auth=aiohttp.BasicAuth(self.username, self.password), timeout=45) as response:
-                    print(f"Meteomatics Response Status Code: {response.status}")
+                    logger.debug(f"Meteomatics Response Status Code: {response.status}")
                     response.raise_for_status()
                     raw_data = await response.json()
-                    print(f"{self.provider_name} raw data fetched successfully.")
+                    logger.info(f"{self.provider_name} raw data fetched successfully.")
                     return transform_meteomatics_data(raw_data, self.lat, self.lon)
             except aiohttp.ClientError as e:
-                print(f"Error fetching {self.provider_name} data: {e}")
-                if response is not None: print(f"Response Body: {await response.text()}")
+                logger.error(f"Error fetching {self.provider_name} data: {e}")
                 return None
             except json.JSONDecodeError as e:
-                print(f"Error decoding {self.provider_name} JSON response: {e}")
-                if response is not None: print(f"Response Text: {await response.text()}")
+                logger.error(f"Error decoding {self.provider_name} JSON response: {e}")
                 return None
             except Exception as e:
-                print(f"An unexpected error occurred during {self.provider_name} fetch/transform: {e}")
-                traceback.print_exc()
+                logger.error(f"An unexpected error occurred during {self.provider_name} fetch/transform: {e}")
+                logger.debug(traceback.format_exc())
                 return None

@@ -5,6 +5,9 @@ import traceback
 import aiohttp
 
 from weather_provider_base import WeatherProvider, parse_iso_time, calculate_feels_like, HourlyDataPoint, DailyDataPoint
+import logging
+
+logger = logging.getLogger(__name__)
 
 # --- MET Norway symbol_code Mappings ---
 METNO_SYMBOL_TO_OWM_ICON = {
@@ -393,7 +396,7 @@ class MetNoProvider(WeatherProvider):
         self.provider_name = "MET Norway"
 
     async def _fetch_from_api(self):
-        print(f"Fetching data from {self.provider_name}...")
+        logger.info(f"Fetching data from {self.provider_name}...")
         # MET Norway ToS requires max 4 decimals for lat/lon and a custom User-Agent
         lat_rounded = round(float(self.lat), 4)
         lon_rounded = round(float(self.lon), 4)
@@ -409,23 +412,18 @@ class MetNoProvider(WeatherProvider):
         async with aiohttp.ClientSession(headers=headers) as session:
             try:
                 async with session.get(url, params=params, timeout=30) as response:
-                    print(f"MET Norway Response Status Code: {response.status}")
+                    logger.debug(f"MET Norway Response Status Code: {response.status}")
                     response.raise_for_status()
                     raw_data = await response.json()
-                    print(f"{self.provider_name} raw data fetched successfully.")
+                    logger.info(f"{self.provider_name} raw data fetched successfully.")
                     return transform_metno_data(raw_data, self.lat, self.lon)
             except aiohttp.ClientError as e:
-                print(f"Error fetching {self.provider_name} data: {e}")
-                if response is not None:
-                    try:
-                        print(f"Response Body: {await response.text()}")
-                    except Exception:
-                        pass
+                logger.error(f"Error fetching {self.provider_name} data: {e}")
                 return None
             except json.JSONDecodeError as e:
-                print(f"Error decoding {self.provider_name} JSON response: {e}")
+                logger.error(f"Error decoding {self.provider_name} JSON response: {e}")
                 return None
             except Exception as e:
-                print(f"An unexpected error occurred during {self.provider_name} fetch/transform: {e}")
-                traceback.print_exc()
+                logger.error(f"An unexpected error occurred during {self.provider_name} fetch/transform: {e}")
+                logger.debug(traceback.format_exc())
                 return None

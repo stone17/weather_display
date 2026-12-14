@@ -6,8 +6,8 @@ import traceback
 import aiohttp
 
 # --- PATH SETUP ---
-TEST_DIR = os.path.dirname(os.path.abspath(__file__))
-PROJECT_ROOT = os.path.dirname(TEST_DIR)
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+PROJECT_ROOT = os.path.dirname(SCRIPT_DIR)
 BACKEND_DIR = os.path.join(PROJECT_ROOT, "backend")
 CONFIG_DIR = os.path.join(PROJECT_ROOT, "config")
 
@@ -56,7 +56,7 @@ async def test_provider_image_generation(provider_id, base_config):
     current_provider_config = copy.deepcopy(base_config)
     current_provider_config["weather_provider"] = provider_id
 
-    provider_instance = get_weather_provider(current_provider_config, BACKEND_DIR)
+    provider_instance = get_weather_provider(current_provider_config, PROJECT_ROOT)
     
     if not provider_instance:
         print(f"Failed to initialize weather provider: {provider_id}")
@@ -66,7 +66,7 @@ async def test_provider_image_generation(provider_id, base_config):
     fetch_success = await provider_instance.fetch_data()
 
     if not fetch_success and not provider_instance.get_all_data():
-        print(f"Failed to fetch weather data and no valid cache available.")
+        print("Failed to fetch weather data and no valid cache available.")
         return False
 
     weather_data_obj = WeatherData(
@@ -85,7 +85,7 @@ async def test_provider_image_generation(provider_id, base_config):
 
     # --- FIX: Ensure icon_cache_dir is explicitly passed ---
     safe_id = provider_id.replace('-', '_')
-    test_output_dir = os.path.join(TEST_DIR, "test_outputs")
+    test_output_dir = os.path.join(PROJECT_ROOT, "cache", "probe_outputs")
     icon_cache_dir = os.path.join(test_output_dir, "icon_cache")
     
     os.makedirs(test_output_dir, exist_ok=True)
@@ -98,7 +98,7 @@ async def test_provider_image_generation(provider_id, base_config):
             weather_data_obj,
             output_image_path,
             current_provider_config,
-            BACKEND_DIR,
+            PROJECT_ROOT,
             icon_cache_path=icon_cache_dir
         )
         if generated_image:
