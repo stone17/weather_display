@@ -197,8 +197,16 @@ class StripSection(FormSection):
     marker = "strip_form_present"
     FLAG_FIELDS = ['show_graph', 'show_band', 'use_hourly_data', 'auto_contrast', 'show_grid',
                    'show_axis_labels', 'show_rain', 'show_rain_labels', 'show_wind']
-    NUMBER_FIELDS = (('line_width', float), ('band_alpha', float), ('rain_alpha', float),
-                     ('wind_line_width', float), ('icon_size', int), ('rain_full_scale_mm', float))
+    NUMBER_FIELDS = (
+        ('days', int, 3, 8),
+        ('line_width', float, 0.5, None),
+        ('band_alpha', float, 0.0, 1.0),
+        ('rain_alpha', float, 0.0, 1.0),
+        ('wind_line_width', float, 0.5, None),
+        ('icon_size', int, 16, None),
+        ('rain_full_scale_mm', float, 0.1, None),
+    )
+    BAND_MODES = ['auto', 'provider']
 
     def apply(self, reader, current, updates):
         strip = copy.deepcopy(current.get('daily_forecast_strip') or {})
@@ -209,12 +217,14 @@ class StripSection(FormSection):
         strip['colors'] = colors
         for flag in self.FLAG_FIELDS:
             strip[flag] = reader.flag(f'strip_{flag}')
-        for key, cast in self.NUMBER_FIELDS:
+        if reader.has('strip_band_mode'):
+            strip['band_mode'] = reader.choice('strip_band_mode', self.BAND_MODES, strip.get('band_mode', 'auto'))
+        for key, cast, lo, hi in self.NUMBER_FIELDS:
             raw = reader.raw(f'strip_{key}')
             if raw == '' and key == 'rain_full_scale_mm':
-                strip.pop(key, None)  # blank = follow the main graph's rain axis
+                strip.pop(key, None)  # blank = use the default strip rain scale
             elif raw not in (None, ''):
-                value = reader.number(f'strip_{key}', cast, strip.get(key), 0, None, f"Strip {key}")
+                value = reader.number(f'strip_{key}', cast, strip.get(key), lo, hi, f"Strip {key}")
                 if value is not None:
                     strip[key] = value
         updates['daily_forecast_strip'] = strip

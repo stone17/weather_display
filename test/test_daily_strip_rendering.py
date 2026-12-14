@@ -64,12 +64,35 @@ class TestBand(unittest.TestCase):
             self.assertLessEqual(low, temp + 1e-9)
             self.assertGreaterEqual(high, temp - 1e-9)
 
-    def test_band_touches_daily_extremes(self):
+    def test_band_widens_with_lead_time_around_curve(self):
         curve = TemperatureCurve(make_daily())
-        low, _ = curve.band_at(2 + 0.25)    # Sa minimum
-        _, high = curve.band_at(0 + 0.625)  # Th maximum
-        self.assertAlmostEqual(low, -3)
-        self.assertAlmostEqual(high, 6)
+        low0, high0 = curve.band_at(0.25)
+        val0 = curve.value_at(0.25)
+        self.assertLess(low0, val0)
+        self.assertGreater(high0, val0)
+
+        low4, high4 = curve.band_at(4.25)
+        self.assertGreater(high4 - low4, (high0 - low0) + 1.5)
+
+    def test_band_uses_provider_percentiles_when_present(self):
+        import datetime as dt
+        daily = make_daily([(0, 6), (0, 3), (-3, 0)])
+        for i, d in enumerate(daily):
+            d['date'] = dt.date(2026, 12, 17) + dt.timedelta(days=i)
+        hourly = [
+            {'dt': dt.datetime(2026, 12, 17, 12, tzinfo=dt.timezone.utc), 'temp': 4.0, 'temp_p10': 2.5, 'temp_p90': 5.5},
+            {'dt': dt.datetime(2026, 12, 18, 12, tzinfo=dt.timezone.utc), 'temp': 2.0, 'temp_p10': -1.0, 'temp_p90': 5.0},
+        ]
+        curve = TemperatureCurve(daily, hourly, band_mode='provider')
+        self.assertTrue(curve.has_provider_uncertainty)
+        lo, hi = curve.band_at(0.5)
+        self.assertAlmostEqual(lo, 2.5)
+        self.assertAlmostEqual(hi, 5.5)
+
+    def test_provider_only_band_mode_omits_band_when_percentiles_missing(self):
+        curve = TemperatureCurve(make_daily(), band_mode='provider')
+        self.assertFalse(curve.has_provider_uncertainty)
+        self.assertIsNone(curve.band_at(1.0))
 
     def test_band_without_data(self):
         self.assertIsNone(TemperatureCurve([{'temp_min': None, 'temp_max': None}]).band_at(0.5))
@@ -87,33 +110,34 @@ class TestMainGraphScaling(unittest.TestCase):
 
     RAIN_SERIES = [{'parameter': 'rain', 'scale_type': 'manual_range', 'y_axis_min': 0.01, 'y_axis_max': 10}]
 
-    def test_rain_ceiling_follows_main_graph(self):
-        self.assertEqual(self.make(series=self.RAIN_SERIES)._rain_ceiling(), 10)
+    def test_rain_ceiling_decoupled_from_hourly_graph_rate(self):
+        # Main graph rain axis is in mm/h (e.g. 2 mm/h); multi-day strip uses its own daily mm scale (12 mm/day default).
         series = [{**self.RAIN_SERIES[0], 'y_axis_max': 2}]
-        self.assertEqual(self.make(series=series)._rain_ceiling(), 2)
+        self.assertEqual(self.make(series=series)._rain_ceiling(), 12.0)
 
     def test_rain_ceiling_override_and_fallback(self):
-        self.assertEqual(self.make({'rain_full_scale_mm': 4}, self.RAIN_SERIES)._rain_ceiling(), 4)
-        self.assertEqual(self.make()._rain_ceiling(), 10.0)
+        self.assertEqual(self.make({'rain_full_scale_mm': 4}, self.RAIN_SERIES)._rain_ceiling(), 4.0)
+        self.assertEqual(self.make()._rain_ceiling(), 12.0)
         auto = [{'parameter': 'rain', 'scale_type': 'auto_padded'}]
-        self.assertEqual(self.make(series=auto)._rain_ceiling(), 10.0)
+        self.assertEqual(self.make(series=auto)._rain_ceiling(), 12.0)
 
     def test_wind_range_follows_main_graph(self):
         series = [{'parameter': 'wind_speed', 'scale_type': 'manual_range', 'y_axis_min': 0, 'y_axis_max': 12}]
         self.assertEqual(self.make(series=series)._main_graph_range('wind_speed', 0, 25), (0.0, 12.0))
         self.assertEqual(self.make()._main_graph_range('wind_speed', 0, 25), (0, 25))
 
-    def test_rain_bar_height_is_proportional_to_ceiling(self):
+    def test_rain_bar_height_is_proportional_and_confined_to_bottom_zone(self):
         def bar_height(ceiling):
             r = self.make({'rain_full_scale_mm': ceiling, 'show_grid': False, 'show_band': False,
                            'show_wind': False, 'show_rain_labels': False, 'rain_alpha': 1.0, 'auto_contrast': False,
-                           'colors': {'rain': '#010203'}})
+                           'colors': {'rain': '#010203', 'separator': '#404040'}})
             r.render(make_daily([(1, 2)] * 5, [5, 0, 0, 0, 0]), 5, 260, 590, 180)
             col = [r.canvas.getpixel((5 + 59, y)) for y in range(260, 440)]
             return col.count((1, 2, 3))
         full, half = bar_height(5), bar_height(10)
-        self.assertGreater(full, 60)
-        self.assertAlmostEqual(half / full, 0.5, delta=0.06)
+        self.assertGreater(full, 20)
+        self.assertLess(full, 45)  # never covers the entire temperature plot
+        self.assertAlmostEqual(half / full, 0.5, delta=0.08)
 
 
 class TestHelpers(unittest.TestCase):
@@ -175,18 +199,19 @@ class TestStripRenderer(unittest.TestCase):
         self.renderer({**cfg, 'show_band': False}).render(make_daily(), 5, 260, 590, 180)
         self.assertNotIn((1, 2, 3), set(self.canvas.getdata()))
 
-    def test_wind_drawn_and_toggleable(self):
+    def test_wind_off_by_default_and_toggleable(self):
         daily = make_daily()
         for i, d in enumerate(daily):
             d['wind_speed'], d['wind_gust'] = 4.0 + i, 8.0 + i
-        cfg = {'colors': {'wind': '#040506'}, 'show_grid': False, 'show_rain': False, 'show_band': False}
-        self.renderer(cfg).render(daily, 5, 260, 590, 180)
-        self.assertIn((4, 5, 6), set(self.canvas.getdata()))
+        base_cfg = {'colors': {'wind': '#040506'}, 'show_grid': False, 'show_rain': False, 'show_band': False}
+        # Wind is off by default so it does not clutter the uncertainty band
+        self.renderer(base_cfg).render(daily, 5, 260, 590, 180)
+        self.assertNotIn((4, 5, 6), set(self.canvas.getdata()))
 
         self.canvas = Image.new("RGB", (600, 448), "white")
         self.draw = ImageDraw.Draw(self.canvas)
-        self.renderer({**cfg, 'show_wind': False}).render(daily, 5, 260, 590, 180)
-        self.assertNotIn((4, 5, 6), set(self.canvas.getdata()))
+        self.renderer({**base_cfg, 'show_wind': True}).render(daily, 5, 260, 590, 180)
+        self.assertIn((4, 5, 6), set(self.canvas.getdata()))
 
     def test_wind_without_data_or_gusts(self):
         daily = make_daily()
@@ -196,8 +221,8 @@ class TestStripRenderer(unittest.TestCase):
         self.renderer().render(daily, 5, 260, 590, 180)  # speed only, no gusts
 
     def test_rain_labels_drawn_below_bars_and_toggleable(self):
-        cfg = {'colors': {'rain': '#010203'}, 'rain_alpha': 1.0, 'auto_contrast': False, 'show_grid': False,
-               'show_wind': False, 'show_band': False}
+        cfg = {'colors': {'rain': '#010203', 'separator': '#404040'}, 'rain_alpha': 1.0, 'auto_contrast': False,
+               'show_grid': False, 'show_wind': False, 'show_band': False, 'show_rain_labels': True}
         self.renderer(cfg).render(make_daily(), 5, 260, 590, 180)
         # label row = bottom 12px of the strip minus the 4px margin; day 5 has rain, day 1 has none
         def label_pixels(col_x):
@@ -258,8 +283,44 @@ class TestRendererReadability(unittest.TestCase):
             self.assertGreaterEqual(contrast_ratio(r.colors['grid'], bg), 3.0)
 
     def test_auto_contrast_can_be_disabled(self):
-        r = self.renderer({'colors': self.LIGHT, 'auto_contrast': False})
+        r = self.renderer({'colors': {**self.LIGHT, 'text': '#ffffff'}, 'auto_contrast': False})
         self.assertEqual(r.colors['text'], (255, 255, 255))
+
+    def test_subdaily_6h_rain_buckets_and_configurable_days(self):
+        import datetime as dt
+        from daily_strip_curve import hourly_to_rain_buckets
+        start = dt.date(2026, 12, 17)
+        daily = [{'day_name': f'D{i}', 'date': start + dt.timedelta(days=i), 'temp_min': 0, 'temp_max': 5,
+                  'rain': 3.0, 'weather_icon': 'na'} for i in range(8)]
+        hourly = [
+            {'dt': dt.datetime(2026, 12, 17, 1, tzinfo=dt.timezone.utc), 'temp': 2.0, 'rain': 1.5},
+            {'dt': dt.datetime(2026, 12, 17, 2, tzinfo=dt.timezone.utc), 'temp': 2.0, 'rain': 0.5},
+            {'dt': dt.datetime(2026, 12, 17, 14, tzinfo=dt.timezone.utc), 'temp': 4.0, 'rain': 2.0},
+        ]
+        buckets = hourly_to_rain_buckets(daily[:2], hourly, buckets_per_day=4)
+        self.assertIsNotNone(buckets[0])
+        self.assertGreater(buckets[0][0], 0.5)
+        self.assertGreater(buckets[0][2], 0.5)
+        self.assertEqual(buckets[0][1], 0.0)
+        self.assertIsNone(buckets[1])
+
+        # Default days=7 slices an 8-day list down to 7 columns; days=6 slices to 6 columns
+        r6 = self.renderer({'days': 6, 'colors': {'bg_odd': '#ff0000', 'bg_even': '#00ff00', 'separator': '#000000'}})
+        r6.render(daily, 0, 260, 600, 180, hourly=hourly)
+        self.assertEqual(r6.canvas.getpixel((50, 265)), (255, 0, 0))   # col 0 (0..100)
+        self.assertEqual(r6.canvas.getpixel((150, 265)), (0, 255, 0))  # col 1 (100..200)
+
+    def test_neutral_greys_do_not_pick_up_rainbow_dither_confetti(self):
+        from display_drivers import SpectraE6Driver
+        driver = SpectraE6Driver(800, 480)
+        canvas = Image.new("RGB", (200, 100), "#f2f2f2")
+        draw = ImageDraw.Draw(canvas)
+        # Bright orange/yellow sun right above neutral light-grey panel area
+        draw.ellipse([80, 10, 120, 40], fill=(255, 160, 0))
+        dithered = driver.dither(canvas, "floyd_steinberg", saturation_boost=1.5).convert("RGB")
+        # Pixels in the neutral grey region well below the sun must contain ONLY Black or White
+        below_colors = {dithered.getpixel((x, y)) for y in range(50, 95) for x in range(60, 140)}
+        self.assertTrue(below_colors <= {(0, 0, 0), (255, 255, 255)}, f"Unexpected chromatic bleed: {below_colors}")
 
     def test_band_visible_on_light_panels(self):
         r = self.renderer({'colors': {**self.LIGHT, 'band': '#f4f4f4'}})

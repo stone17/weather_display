@@ -85,6 +85,8 @@ def calculate_feels_like(temp_c: Optional[float], wind_speed_ms: Optional[float]
 class HourlyDataPoint:
     dt: int = 0
     temp: Optional[float] = None
+    temp_p10: Optional[float] = None
+    temp_p90: Optional[float] = None
     feels_like: Optional[float] = None
     pressure: Optional[float] = None
     humidity: Optional[int] = None

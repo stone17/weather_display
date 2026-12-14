@@ -3,7 +3,7 @@ import logging
 import numpy as np
 from PIL import Image, ImageEnhance
 from enum import Enum
-from typing import List, Tuple, Union
+from typing import List, Optional, Tuple, Union
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +54,9 @@ class DitherProcessor:
         self._palette_image = self._create_palette_image(palette)
         # Pre-calculate numpy palette for vectorized operations
         self._palette_np = np.array(palette, dtype=np.float32)
+        pal_spread = np.max(self._palette_np, axis=1) - np.min(self._palette_np, axis=1)
+        neutral_indices = [i for i, s in enumerate(pal_spread) if s <= 12.0]
+        self._neutral_indices = neutral_indices if len(neutral_indices) >= 2 else None
 
     def _create_palette_image(self, palette: List[Tuple[int, int, int]]) -> Image.Image:
         """Creates a PIL P-mode image for native quantization."""
@@ -99,9 +102,21 @@ class DitherProcessor:
         result.putpalette(self._palette_image.getpalette())
         return result
 
-    def _apply_error_diffusion_custom(self, img: Image.Image, kernel_name: DitherMethod) -> Image.Image:
-        """Applies custom Error Diffusion kernels."""
+    def _neutral_mask(self, img: Image.Image) -> Optional[np.ndarray]:
+        """True for achromatic source pixels (pure greys/black/white) that must not pick up chromatic confetti."""
+        if not self._neutral_indices:
+            return None
+        arr = np.array(img, dtype=np.int16)
+        return (np.max(arr, axis=2) - np.min(arr, axis=2)) <= 4
+
+    def _apply_error_diffusion_custom(self, img: Image.Image, kernel_name: DitherMethod,
+                                      neutral_mask: Optional[np.ndarray] = None) -> Image.Image:
+        """Applies Error Diffusion kernels while keeping originally neutral greys pure Black/White."""
         kernels = {
+            DitherMethod.FLOYD_STEINBERG: [
+                (1, 0, 7/16),
+                (-1, 1, 3/16), (0, 1, 5/16), (1, 1, 1/16)
+            ],
             DitherMethod.STUCKI: [
                 (1, 0, 8/42), (2, 0, 4/42),
                 (-2, 1, 2/42), (-1, 1, 4/42), (0, 1, 8/42), (1, 1, 4/42), (2, 1, 2/42),
@@ -123,33 +138,63 @@ class DitherProcessor:
             ]
         }
         
-        kernel = kernels.get(kernel_name, kernels[DitherMethod.STUCKI])
+        kernel = kernels.get(kernel_name, kernels[DitherMethod.FLOYD_STEINBERG])
         pixels = np.array(img, dtype=np.float32)
         height, width, _ = pixels.shape
         palette = self._palette_np
+        pal_r, pal_g, pal_b = palette[:, 0], palette[:, 1], palette[:, 2]
+        n_colors = len(palette)
+        neutral_idx = self._neutral_indices or []
         output_indices = np.zeros((height, width), dtype=np.uint8)
 
         for y in range(height):
             for x in range(width):
-                old_pixel = pixels[y, x]
-                diff = palette - old_pixel
-                dist_sq = np.sum(diff**2, axis=1)
-                idx = np.argmin(dist_sq)
-                new_pixel = palette[idx]
-                
-                output_indices[y, x] = idx
-                quant_error = old_pixel - new_pixel
-                
+                old_r, old_g, old_b = float(pixels[y, x, 0]), float(pixels[y, x, 1]), float(pixels[y, x, 2])
+                val_r = 255.0 if old_r > 255.0 else (0.0 if old_r < 0.0 else old_r)
+                val_g = 255.0 if old_g > 255.0 else (0.0 if old_g < 0.0 else old_g)
+                val_b = 255.0 if old_b > 255.0 else (0.0 if old_b < 0.0 else old_b)
+
+                if neutral_mask is not None and neutral_mask[y, x]:
+                    lum = 0.299 * val_r + 0.587 * val_g + 0.114 * val_b
+                    best_idx = neutral_idx[0]
+                    min_dist = 1e12
+                    for i in neutral_idx:
+                        dr, dg, db = lum - float(pal_r[i]), lum - float(pal_g[i]), lum - float(pal_b[i])
+                        dist = dr * dr + dg * dg + db * db
+                        if dist < min_dist:
+                            min_dist = dist
+                            best_idx = i
+                    err_r = lum - float(pal_r[best_idx])
+                    err_g = lum - float(pal_g[best_idx])
+                    err_b = lum - float(pal_b[best_idx])
+                else:
+                    best_idx = 0
+                    min_dist = 1e12
+                    for i in range(n_colors):
+                        dr, dg, db = val_r - float(pal_r[i]), val_g - float(pal_g[i]), val_b - float(pal_b[i])
+                        dist = dr * dr + dg * dg + db * db
+                        if dist < min_dist:
+                            min_dist = dist
+                            best_idx = i
+                    err_r = old_r - float(pal_r[best_idx])
+                    err_g = old_g - float(pal_g[best_idx])
+                    err_b = old_b - float(pal_b[best_idx])
+
+                output_indices[y, x] = best_idx
+
                 for dx, dy, factor in kernel:
                     nx, ny = x + dx, y + dy
                     if 0 <= nx < width and 0 <= ny < height:
-                        pixels[ny, nx] += quant_error * factor
+                        pixels[ny, nx, 0] += err_r * factor
+                        pixels[ny, nx, 1] += err_g * factor
+                        pixels[ny, nx, 2] += err_b * factor
 
         result = Image.fromarray(output_indices, mode='P')
         result.putpalette(self._palette_image.getpalette())
         return result
 
-    def _floyd_steinberg_redmean(self, img: Image.Image) -> Image.Image:
+    def _floyd_steinberg_redmean(self, img: Image.Image,
+                                 neutral_mask: Optional[np.ndarray] = None) -> Image.Image:
         """
         Optimized Redmean Floyd-Steinberg implementation.
         """
@@ -165,6 +210,7 @@ class DitherProcessor:
         pal_r = pal[:, 0]
         pal_g = pal[:, 1]
         pal_b = pal[:, 2]
+        neutral_idx = self._neutral_indices or []
 
         for y in range(h):
             for x in range(w):
@@ -178,37 +224,45 @@ class DitherProcessor:
                 val_r = 255.0 if old_r > 255.0 else (0.0 if old_r < 0.0 else old_r)
                 val_g = 255.0 if old_g > 255.0 else (0.0 if old_g < 0.0 else old_g)
                 val_b = 255.0 if old_b > 255.0 else (0.0 if old_b < 0.0 else old_b)
-                
-                # --- INLINED REDMEAN DISTANCE ---
-                best_idx = 0
-                min_dist = 1e9
-                
-                for i in range(n_colors):
-                    # Redmean Mean Level (using Clamped Value)
-                    rmean = (val_r + pal_r[i]) * 0.5
-                    
-                    dr = val_r - pal_r[i]
-                    dg = val_g - pal_g[i]
-                    db = val_b - pal_b[i]
-                    
-                    # Weights
-                    wr = 2.0 + (rmean * 0.00390625)
-                    wb = 2.0 + ((255.0 - rmean) * 0.00390625)
-                    
-                    dist = wr * (dr*dr) + 4.0 * (dg*dg) + wb * (db*db)
-                    
-                    if dist < min_dist:
-                        min_dist = dist
-                        best_idx = i
-                # --------------------------------
 
-                indices[y, x] = best_idx
-                new_r, new_g, new_b = pal[best_idx]
-                
-                # Error is calculated against the UNCLAMPED value to preserve energy
-                err_r = old_r - new_r
-                err_g = old_g - new_g
-                err_b = old_b - new_b
+                if neutral_mask is not None and neutral_mask[y, x]:
+                    lum = 0.299 * val_r + 0.587 * val_g + 0.114 * val_b
+                    best_idx = neutral_idx[0]
+                    min_dist = 1e9
+                    for i in neutral_idx:
+                        dr, dg, db = lum - pal_r[i], lum - pal_g[i], lum - pal_b[i]
+                        dist = dr * dr + dg * dg + db * db
+                        if dist < min_dist:
+                            min_dist = dist
+                            best_idx = i
+                    indices[y, x] = best_idx
+                    new_r, new_g, new_b = pal[best_idx]
+                    err_r, err_g, err_b = lum - new_r, lum - new_g, lum - new_b
+                else:
+                    # --- INLINED REDMEAN DISTANCE ---
+                    best_idx = 0
+                    min_dist = 1e9
+                    
+                    for i in range(n_colors):
+                        rmean = (val_r + pal_r[i]) * 0.5
+                        dr = val_r - pal_r[i]
+                        dg = val_g - pal_g[i]
+                        db = val_b - pal_b[i]
+                        wr = 2.0 + (rmean * 0.00390625)
+                        wb = 2.0 + ((255.0 - rmean) * 0.00390625)
+                        dist = wr * (dr*dr) + 4.0 * (dg*dg) + wb * (db*db)
+                        if dist < min_dist:
+                            min_dist = dist
+                            best_idx = i
+                    # --------------------------------
+
+                    indices[y, x] = best_idx
+                    new_r, new_g, new_b = pal[best_idx]
+                    
+                    # Error is calculated against the UNCLAMPED value to preserve energy
+                    err_r = old_r - new_r
+                    err_g = old_g - new_g
+                    err_b = old_b - new_b
 
                 # Distribute Error (Floyd-Steinberg coefficients)
                 # Right (7/16)
@@ -255,6 +309,9 @@ class DitherProcessor:
         if img.mode != "RGB":
             img = img.convert("RGB")
 
+        # Capture strictly neutral greys BEFORE saturation boost so grey UI fills never dither to rainbow inks.
+        neutral_mask = self._neutral_mask(img)
+
         # 1. Boost Saturation
         if saturation_boost != 1.0:
             enhancer = ImageEnhance.Color(img)
@@ -262,12 +319,10 @@ class DitherProcessor:
 
         # 2. Select Method
         if method == DitherMethod.FLOYD_STEINBERG:
-            # Native PIL implementation (Fast, standard Euclidean)
-            return img.quantize(palette=self._palette_image, dither=Image.FLOYDSTEINBERG)
+            return self._apply_error_diffusion_custom(img, DitherMethod.FLOYD_STEINBERG, neutral_mask=neutral_mask)
             
         elif method == DitherMethod.FLOYD_STEINBERG_REDMEAN:
-            # Custom optimized implementation (Weighted Redmean)
-            return self._floyd_steinberg_redmean(img)
+            return self._floyd_steinberg_redmean(img, neutral_mask=neutral_mask)
             
         elif method == DitherMethod.NONE:
             return img.quantize(palette=self._palette_image, dither=Image.NONE)
@@ -277,6 +332,6 @@ class DitherProcessor:
             return self._apply_ordered_dither(img, size)
             
         elif method in [DitherMethod.STUCKI, DitherMethod.JARVIS, DitherMethod.BURKES, DitherMethod.SIERRA3]:
-            return self._apply_error_diffusion_custom(img, method)
+            return self._apply_error_diffusion_custom(img, method, neutral_mask=neutral_mask)
             
-        return img.quantize(palette=self._palette_image, dither=Image.FLOYDSTEINBERG)
+        return self._apply_error_diffusion_custom(img, DitherMethod.FLOYD_STEINBERG, neutral_mask=neutral_mask)

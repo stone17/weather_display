@@ -59,12 +59,28 @@ else:
 FONT_SIZES = {"heading": 18, "temp": 36, "regular": 18, "small": 14}
 
 
-def load_fonts():
-    """Bold Liberation fonts in the sizes the layout uses; PIL's default font when unavailable."""
+def _resolve_bold_font_path():
+    """Finds the configured bold TrueType font, falling back to matplotlib's bundled DejaVuSans-Bold."""
+    candidate = FONT_PATHS["bold"]
+    if os.path.exists(candidate):
+        return candidate
     try:
-        return {name: ImageFont.truetype(FONT_PATHS["bold"], size) for name, size in FONT_SIZES.items()}
+        import matplotlib
+        bundled = os.path.join(os.path.dirname(matplotlib.__file__), "mpl-data", "fonts", "ttf", "DejaVuSans-Bold.ttf")
+        if os.path.exists(bundled):
+            return bundled
+    except ImportError:
+        pass
+    return candidate
+
+
+def load_fonts():
+    """Bold sans-serif TrueType fonts in the sizes the layout uses; PIL's default font when unavailable."""
+    font_path = _resolve_bold_font_path()
+    try:
+        return {name: ImageFont.truetype(font_path, size) for name, size in FONT_SIZES.items()}
     except OSError as e:
-        logger.warning(f"Font {FONT_PATHS['bold']} not available ({e}); using the default bitmap font.")
+        logger.warning(f"Font {font_path} not available ({e}); using the default bitmap font.")
         default = ImageFont.load_default()
         return {name: default for name in FONT_SIZES}
 

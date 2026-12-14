@@ -66,6 +66,8 @@ class TestMetNoProvider(unittest.TestCase):
                         "details": {
                             "air_pressure_at_sea_level": 1015.2,
                             "air_temperature": 12.5 + (h % 5),
+                            "air_temperature_percentile_10": 10.5 + (h % 5),
+                            "air_temperature_percentile_90": 14.5 + (h % 5),
                             "cloud_area_fraction": 40.0,
                             "dew_point_temperature": 5.0,
                             "relative_humidity": 65.4,
@@ -126,7 +128,7 @@ class TestMetNoProvider(unittest.TestCase):
         self.assertTrue(wdata.has_sufficient_data())
         self.assertIn("°C", wdata.current["temp_display"])
 
-        # Verify Fahrenheit conversion includes hourly feels_like
+        # Verify Fahrenheit conversion includes hourly feels_like and uncertainty percentiles
         wdata_f = WeatherData(
             transformed["current"],
             transformed["hourly"],
@@ -137,6 +139,8 @@ class TestMetNoProvider(unittest.TestCase):
         )
         self.assertGreater(wdata_f.hourly[0]["feels_like"], 45.0)
         self.assertLess(wdata_f.hourly[0]["feels_like"], wdata_f.hourly[0]["temp"])
+        self.assertLess(wdata_f.hourly_full[0]["temp_p10"], wdata_f.hourly_full[0]["temp"])
+        self.assertGreater(wdata_f.hourly_full[0]["temp_p90"], wdata_f.hourly_full[0]["temp"])
 
     def test_calculate_feels_like(self):
         # Wind chill at 5°C with 5 m/s (18 km/h) wind (~1.3°C)

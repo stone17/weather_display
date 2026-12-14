@@ -190,6 +190,19 @@ function onClick(event) {
             form.elements.display_mode.value = 'photo';
             form.elements.display_mode.dispatchEvent(new Event('change', { bubbles: true }));
             break;
+        case 'strip-preset': {
+            try {
+                const colors = JSON.parse(action.dataset.presetColors || '{}');
+                Object.entries(colors).forEach(([key, hex]) => {
+                    const field = form.elements[`strip_color_${key}`];
+                    if (field) field.value = hex;
+                });
+                scheduleSave();
+            } catch (err) {
+                toast.error('Could not apply colour preset', err.message);
+            }
+            break;
+        }
         default:
             break;
     }

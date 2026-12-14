@@ -47,8 +47,11 @@ class WeatherData:
                     self.daily_sun_events_map[day_date_key] = (day_data_point_raw.sunrise, day_data_point_raw.sunset)
 
         self.current = self._parse_current_weather()
-        self.hourly = self._parse_hourly_forecast()  # Note: Parsing, no conversion yet.
-        self.daily = self._parse_daily_forecast()    # Same here.
+        hours_to_display = self.graph_config.get('graph_time_range_hours', 24)
+        self.hourly_full = self._parse_hourly_forecast(max_hours=max(int(hours_to_display), 240))
+        self.hourly = self.hourly_full[:int(hours_to_display)]
+        self.daily_full = self._parse_daily_forecast(max_days=10)
+        self.daily = self.daily_full[:5]
         self.temperature_unit = temp_unit_pref.upper()
         self._convert_temperatures_if_needed() # Conversion happens after parsing.
 
@@ -159,8 +162,8 @@ class WeatherData:
         if self.temperature_unit == "F":
             self.current['temp_value'] = self._celsius_to_fahrenheit(self.current.get('temp_value'))
             self.current['feels_like_value'] = self._celsius_to_fahrenheit(self.current.get('feels_like_value'))
-            self.hourly = self._convert_hourly_temps(self.hourly)
-            self.daily = self._convert_daily_temps(self.daily)
+            self._convert_hourly_temps(self.hourly_full)
+            self._convert_daily_temps(self.daily_full)
         self._prepare_current_weather_display_strings()
 
 
@@ -242,13 +245,13 @@ class WeatherData:
         """Formats a temperature value with the specified unit and decimals."""
         return f"{temp_value:.{decimals}f}{unit_str}"
 
-    def _parse_hourly_forecast(self):
-        """ Parses hourly data for the graph, ensuring valid timestamps. """
+    def _parse_hourly_forecast(self, max_hours=None):
+        """ Parses hourly data for the graph and multi-day strip, ensuring valid timestamps. """
         parsed_hourly = []
         if not self.hourly_raw:
             return []
 
-        hours_to_display = self.graph_config.get('graph_time_range_hours', 24)
+        hours_limit = max_hours if max_hours is not None else self.graph_config.get('graph_time_range_hours', 24)
         now_ts = int(datetime.now(timezone.utc).timestamp())
         future_raw = [
             h for h in self.hourly_raw
@@ -256,7 +259,7 @@ class WeatherData:
         ]
         source_hourly = future_raw if future_raw else self.hourly_raw
 
-        for h_data in source_hourly[:hours_to_display]:
+        for h_data in source_hourly[:hours_limit]:
             is_dict = isinstance(h_data, dict)
             dt_val = h_data.get('dt') if is_dict else getattr(h_data, 'dt', None)
             
@@ -282,6 +285,8 @@ class WeatherData:
             adjusted_owm_icon = self._adjust_icon_day_night(current_owm_icon, dt_val)
 
             h_temp = h_data.get('temp') if is_dict else getattr(h_data, 'temp', None)
+            h_p10 = h_data.get('temp_p10') if is_dict else getattr(h_data, 'temp_p10', None)
+            h_p90 = h_data.get('temp_p90') if is_dict else getattr(h_data, 'temp_p90', None)
             h_feels = h_data.get('feels_like') if is_dict else getattr(h_data, 'feels_like', None)
             h_hum = h_data.get('humidity') if is_dict else getattr(h_data, 'humidity', None)
             h_wind = h_data.get('wind_speed') if is_dict else getattr(h_data, 'wind_speed', None)
@@ -291,6 +296,8 @@ class WeatherData:
             entry = {
                 'dt': dt_obj,
                 'temp': h_temp,
+                'temp_p10': h_p10,
+                'temp_p90': h_p90,
                 'feels_like': h_feels,
                 'humidity': h_hum,
                 'pressure': h_data.get('pressure') if is_dict else getattr(h_data, 'pressure', None),
@@ -305,13 +312,13 @@ class WeatherData:
             parsed_hourly.append(entry)
         return parsed_hourly    
 
-    def _parse_daily_forecast(self):
+    def _parse_daily_forecast(self, max_days=5):
         parsed_daily = []
 
         if not self.daily_raw:
             return []
 
-        for day_data in self.daily_raw[:5]: # Show 5 days
+        for day_data in self.daily_raw[:max_days]:
             entry = {}
             dt_val = day_data.dt # day_data is DailyDataPoint
             entry['day_name'] = datetime.fromtimestamp(dt_val).strftime('%a') if dt_val else '???'
@@ -390,10 +397,9 @@ class WeatherData:
 
     def _convert_hourly_temps(self, hourly_data):
         for entry in hourly_data:
-            if 'temp' in entry and isinstance(entry['temp'], (int, float)):
-                entry['temp'] = self._celsius_to_fahrenheit(entry['temp'])
-            if 'feels_like' in entry and isinstance(entry['feels_like'], (int, float)):
-                entry['feels_like'] = self._celsius_to_fahrenheit(entry['feels_like'])
+            for key in ('temp', 'feels_like', 'temp_p10', 'temp_p90'):
+                if key in entry and isinstance(entry[key], (int, float)):
+                    entry[key] = self._celsius_to_fahrenheit(entry[key])
         return hourly_data
 
     def _convert_daily_temps(self, daily_data):

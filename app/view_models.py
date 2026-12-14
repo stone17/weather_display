@@ -1,7 +1,7 @@
 """Prepares everything the Jinja templates need, so templates contain markup only."""
 from PIL import ImageColor
 
-from daily_strip_defaults import DEFAULT_STRIP_CONFIG
+from daily_strip_defaults import DEFAULT_STRIP_CONFIG, STRIP_COLOR_PRESETS
 from display_drivers import HARDWARE_PROFILES
 from providers.registry import CREDENTIAL_LABELS, ICON_PACKS, PROVIDERS, SUPPLEMENTAL_PARAMETERS
 from config_form_parser import GraphSection
@@ -37,13 +37,23 @@ DAILY_COLORS = [("daily_color_text", "text", "Text", "#000000"), ("daily_color_r
 STRIP_COLOR_LABELS = {
     'bg_odd': 'Panel (odd days)', 'bg_even': 'Panel (even days)', 'separator': 'Separator', 'text': 'Text',
     'line_positive': 'Line above 0', 'line_negative': 'Line below 0', 'zero_line': 'Zero line',
-    'grid': 'Grid / labels', 'band': 'Min/max area', 'rain': 'Rain bars', 'wind': 'Wind'}
-STRIP_FLAGS = [('show_graph', 'Temperature graph'), ('show_band', 'Min/max area'), ('use_hourly_data', 'Hourly data for first days'),
-               ('auto_contrast', 'Auto contrast'), ('show_grid', 'Grid lines'), ('show_axis_labels', 'Axis labels'),
+    'grid': 'Grid / labels', 'band': 'Uncertainty band', 'rain': 'Rain bars', 'wind': 'Wind'}
+STRIP_FLAGS = [('show_graph', 'Temperature graph'), ('show_band', 'Uncertainty band'),
+               ('use_hourly_data', 'Sub-daily curve & 6h rain'), ('auto_contrast', 'Auto contrast'),
+               ('show_grid', 'Grid lines'), ('show_axis_labels', 'Axis labels'),
                ('show_rain', 'Rain bars'), ('show_rain_labels', 'Rain mm labels'), ('show_wind', 'Wind graph')]
-STRIP_NUMBERS = [('line_width', 'Line width', 0.5, 1, None), ('band_alpha', 'Area opacity', 0.05, 0, 1),
-                 ('rain_alpha', 'Rain opacity', 0.05, 0, 1), ('wind_line_width', 'Wind line width', 0.5, 0.5, None),
-                 ('icon_size', 'Icon size (px)', 1, 16, None), ('rain_full_scale_mm', 'Rain max (mm)', 0.5, 0.5, None)]
+STRIP_NUMBERS = [('days', 'Forecast days', 1, 3, 8), ('line_width', 'Line width', 0.5, 0.5, None),
+                 ('band_alpha', 'Band opacity', 0.05, 0, 1), ('rain_alpha', 'Rain opacity', 0.05, 0, 1),
+                 ('wind_line_width', 'Wind line width', 0.5, 0.5, None), ('icon_size', 'Icon size (px)', 1, 16, None),
+                 ('rain_full_scale_mm', 'Rain max (mm/day)', 0.5, 0.5, None)]
+STRIP_BAND_MODES = [
+    ('auto', 'Provider percentiles (or estimated spread)'),
+    ('provider', 'Provider percentiles only (MET Norway)'),
+]
+STRIP_PRESET_BUTTONS = [
+    ('light', 'Light (E-Ink)', STRIP_COLOR_PRESETS['light']),
+    ('dark', 'Dark (DWD)', STRIP_COLOR_PRESETS['dark']),
+]
 
 
 def to_hex(value, fallback="#000000"):
@@ -112,6 +122,9 @@ def build_page_context(svc):
                          for key, label in STRIP_COLOR_LABELS.items()],
         "strip_flags": [(flag, label, strip.get(flag, DEFAULT_STRIP_CONFIG[flag])) for flag, label in STRIP_FLAGS],
         "strip_numbers": [(key, label, step, lo, hi, strip.get(key, DEFAULT_STRIP_CONFIG[key])) for key, label, step, lo, hi in STRIP_NUMBERS],
+        "strip_band_modes": STRIP_BAND_MODES,
+        "strip_band_mode": strip.get('band_mode', DEFAULT_STRIP_CONFIG['band_mode']),
+        "strip_presets": STRIP_PRESET_BUTTONS,
         "photos": svc.photos.list(),
         "to_hex": to_hex,
     }

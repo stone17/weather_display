@@ -180,6 +180,8 @@ def transform_metno_data(metno_json, lat, lon):
         icon = get_owm_icon_from_metno_symbol(symbol_code)
 
         temp = instant_details.get('air_temperature')
+        temp_p10 = instant_details.get('air_temperature_percentile_10')
+        temp_p90 = instant_details.get('air_temperature_percentile_90')
         pressure = instant_details.get('air_pressure_at_sea_level', 1013.0)
         humidity = instant_details.get('relative_humidity')
         if humidity is not None:
@@ -223,6 +225,8 @@ def transform_metno_data(metno_json, lat, lon):
         hourly_point = HourlyDataPoint(
             dt=ts,
             temp=temp,
+            temp_p10=temp_p10,
+            temp_p90=temp_p90,
             feels_like=feels_like,
             pressure=pressure,
             humidity=humidity,
@@ -384,7 +388,7 @@ def transform_metno_data(metno_json, lat, lon):
             'snow': {'1h': cur.snow_1h or 0.0}
         }
 
-    transformed_data['hourly'] = transformed_data['hourly'][:48]
+    transformed_data['hourly'] = transformed_data['hourly'][:240]
     transformed_data['daily'] = transformed_data['daily'][:8]
     return transformed_data
 

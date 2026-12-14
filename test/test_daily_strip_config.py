@@ -42,10 +42,14 @@ class TestStripConfigPersistence(unittest.TestCase):
             "strip_show_band": "true",
             "strip_color_band": "#778899",
             "strip_icon_size": "48",
+            "strip_days": "8",
+            "strip_band_mode": "provider",
         })
         data = self.saved()
         self.assertEqual(data["daily_forecast_style"], "strip")
         strip = data["daily_forecast_strip"]
+        self.assertEqual(strip["days"], 8)
+        self.assertEqual(strip["band_mode"], "provider")
         self.assertEqual(strip["colors"]["bg_odd"], "#112233")
         self.assertEqual(strip["colors"]["rain"], "#445566")
         self.assertTrue(strip["show_graph"])

@@ -152,7 +152,7 @@ def transform_meteomatics_data(meteomatics_json, lat, lon):
             'sunrise': 0, # Placeholder, Meteomatics basic doesn't provide this directly
             'sunset': 0   # Placeholder
         }
-        transformed_data['hourly'] = hourly_list[:48]
+        transformed_data['hourly'] = hourly_list[:240]
     else: # Fallback current
         transformed_data['current'] = {'dt': int(datetime.now(timezone.utc).timestamp()), 'temp': 0, 'feels_like': None, 'pressure': 1013, 'humidity': 50, 'uvi': 0, 'wind_speed': 0, 'wind_deg': 0, 'weather': [{'id': 0, 'main': 'Unknown', 'description': 'Unknown', 'icon': 'na'}], 'rain': {'1h': 0}}
 

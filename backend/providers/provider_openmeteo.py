@@ -158,9 +158,9 @@ def transform_open_meteo_data(om_json, lat, lon):
 
         future_hourly = [h for h in transformed_data['hourly'] if h.dt >= now_ts - 3600]
         if future_hourly:
-            transformed_data['hourly'] = future_hourly[:48]
+            transformed_data['hourly'] = future_hourly[:240]
         else:
-            transformed_data['hourly'] = transformed_data['hourly'][:48]
+            transformed_data['hourly'] = transformed_data['hourly'][:240]
     daily = om_json.get('daily')
     if daily and 'time' in daily:
         num_days = len(daily['time'])
@@ -236,7 +236,7 @@ class OpenMeteoProvider(WeatherProvider):
                                "precipitation", "rain", "snowfall", "weather_code", "cloud_cover",
                                "pressure_msl", "wind_speed_10m", "wind_direction_10m", "wind_gusts_10m"],
                    "temperature_unit": "celsius", "wind_speed_unit": "ms", "precipitation_unit": "mm",
-                   "timezone": "UTC", "forecast_days": 7,
+                   "timezone": "UTC", "forecast_days": 8,
                    "hourly": ["temperature_2m", "relative_humidity_2m", "apparent_temperature", "precipitation_probability",
                               "precipitation", "rain", "snowfall", "weather_code", "pressure_msl", "cloud_cover",
                               "visibility", "wind_speed_10m", "wind_direction_10m", "wind_gusts_10m", "uv_index", "is_day"],

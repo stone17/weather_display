@@ -61,7 +61,9 @@ class WeatherImageRenderer:
         self.draw_current(weather_data)
         self.draw_hourly_graph(weather_data)
         if self.config.get('daily_forecast_style', 'classic') == 'strip':
-            self.draw_daily_strip(weather_data.daily, weather_data.hourly)
+            strip_daily = getattr(weather_data, 'daily_full', None) or weather_data.daily
+            strip_hourly = getattr(weather_data, 'hourly_full', None) or weather_data.hourly
+            self.draw_daily_strip(strip_daily, strip_hourly, weather_data.temperature_unit)
         else:
             self.draw_daily_classic(weather_data.daily, weather_data.temperature_unit)
         return self.canvas
@@ -170,13 +172,14 @@ class WeatherImageRenderer:
         }
         return [builders[key]() for key in builders if key in details]
 
-    def draw_daily_strip(self, daily, hourly=None):
+    def draw_daily_strip(self, daily, hourly=None, temperature_unit='C'):
         if not daily:
             return
         margin = LAYOUT["strip_margin"]
         top = int(self.height * LAYOUT["strip_top_ratio"])
         DailyStripRenderer(self.canvas, self.draw, self.config, self.fonts, self.project_root,
-                           self.display_icons, icon_cache_path=self.icon_cache_path).render(
+                           self.display_icons, icon_cache_path=self.icon_cache_path,
+                           temperature_unit=temperature_unit).render(
             daily, margin, top, self.width - 2 * margin, self.height - top - margin, hourly=hourly)
 
 

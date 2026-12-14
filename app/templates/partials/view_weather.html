@@ -161,7 +161,7 @@
             </div>
 
             <div data-style-panel="strip" {% if style != 'strip' %}hidden{% endif %}>
-                <p class="hint">Coloured day panels with a continuous temperature curve.</p>
+                <p class="hint">Day panels with a continuous temperature curve, forecast uncertainty band and 6h rain bars.</p>
                 <div class="check-row">
                     {% for flag, label, checked in strip_flags %}
                     <label class="form-check form-check-inline small m-0">
@@ -170,7 +170,22 @@
                     </label>
                     {% endfor %}
                 </div>
-                <label class="form-label mt-2">Colours</label>
+                <div class="mt-2">
+                    <label class="form-label" for="stripBandMode">Uncertainty band source</label>
+                    <select class="form-select form-select-sm" name="strip_band_mode" id="stripBandMode">
+                        {% for value, label in strip_band_modes %}
+                        <option value="{{ value }}" {% if strip_band_mode == value %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="d-flex align-items-center justify-content-between mt-2 mb-1">
+                    <label class="form-label m-0">Colours</label>
+                    <div class="btn-group btn-group-sm" role="group" aria-label="Strip colour presets">
+                        {% for preset_id, preset_label, preset_colors in strip_presets %}
+                        <button type="button" class="btn btn-outline-secondary py-0 px-2" data-action="strip-preset" data-preset-colors='{{ preset_colors | tojson }}'>{{ preset_label }}</button>
+                        {% endfor %}
+                    </div>
+                </div>
                 <div class="color-grid">
                     {% for key, label, value in strip_colors %}
                     <label class="color-field"><input type="color" name="strip_color_{{ key }}" value="{{ value }}"><span>{{ label }}</span></label>
@@ -180,7 +195,7 @@
                     {% for key, label, step, lo, hi, value in strip_numbers %}
                     <div class="col-6 col-md-4">
                         <label class="form-label" for="strip_{{ key }}_input">{{ label }}</label>
-                        <input type="number" step="{{ step }}" min="{{ lo }}" {% if hi is not none %}max="{{ hi }}"{% endif %} class="form-control form-control-sm" id="strip_{{ key }}_input" name="strip_{{ key }}" value="{{ value if value is not none else '' }}" {% if key == 'rain_full_scale_mm' %}placeholder="main graph"{% endif %}>
+                        <input type="number" step="{{ step }}" min="{{ lo }}" {% if hi is not none %}max="{{ hi }}"{% endif %} class="form-control form-control-sm" id="strip_{{ key }}_input" name="strip_{{ key }}" value="{{ value if value is not none else '' }}" {% if key == 'rain_full_scale_mm' %}placeholder="12 (default)"{% endif %}>
                     </div>
                     {% endfor %}
                 </div>
