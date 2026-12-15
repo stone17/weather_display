@@ -288,6 +288,9 @@ class GraphSection(FormSection):
         if reader.text(p + "color"): s['color'] = reader.text(p + "color")
         _assign(s, 'line_style', reader.choice(p + "style", self.LINE_STYLES, s.get('line_style', 'solid')), 'solid')
         for key, form_key, lo, hi in (('linewidth', 'width', 0, 20), ('zorder', 'zorder', None, None), ('alpha', 'alpha', 0, 1)):
+            if form_key in ('zorder', 'alpha') and reader.has(p + form_key) and str(reader.raw(p + form_key) or '').strip() == '':
+                s.pop(key, None)  # cleared field: fall back to the plot-type default
+                continue
             value = reader.number(p + form_key, float, s.get(key), lo, hi, f"{param} {key}")
             if value is not None:
                 s[key] = value

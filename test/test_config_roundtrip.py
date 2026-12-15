@@ -168,6 +168,25 @@ class UiRoundTrip(unittest.TestCase):
         self.assertEqual(saved["mqtt_port"], 1883)
         self.assertEqual(saved["weather_provider"], "openweathermap")
 
+    def test_series_zorder_can_be_set_cleared_and_rejected(self):
+        def rain_series():
+            return next(s for s in read_local(self.root)["graph_24h_forecast_config"]["series"] if s.get("parameter") == "rain")
+        form = self.page_form()
+        form["series_rain_zorder"] = "3.5"
+        self.assertEqual(self.post(form)["warnings"], [])
+        self.assertEqual(rain_series()["zorder"], 3.5)
+        form = self.page_form()
+        self.assertEqual(form["series_rain_zorder"], "3.5")
+        form["series_rain_zorder"] = "abc"
+        self.assertEqual(len(self.post(form)["warnings"]), 1)
+        self.assertEqual(rain_series()["zorder"], 3.5)
+        form = self.page_form()
+        form["series_rain_zorder"] = ""
+        form["series_rain_alpha"] = ""
+        self.assertEqual(self.post(form)["warnings"], [])
+        self.assertNotIn("zorder", rain_series())
+        self.assertNotIn("alpha", rain_series())
+
     def test_supplemental_rows_are_normalised(self):
         form = self.page_form()
         form = {k: v for k, v in form.items() if not k.startswith("supp_")}

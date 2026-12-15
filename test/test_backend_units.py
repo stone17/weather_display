@@ -8,6 +8,7 @@ import time
 import unittest
 from unittest import mock
 
+import numpy as np
 import yaml
 from PIL import Image
 
@@ -17,6 +18,7 @@ import display_drivers
 from display_drivers import HARDWARE_PROFILES, SpectraE6Driver, create_driver, format_warning, resolve_dimensions
 from display_manager import save_bmp_uncompressed
 from dither import PALETTE_SPECTRA_6_RGB
+import hourly_graph_renderer
 from hourly_graph_renderer import HourlyGraphRenderer
 from logging_utils import MemoryLogHandler, RedactingFormatter, SecretRedactingFilter
 from providers import registry
@@ -314,6 +316,144 @@ class RenderingRegressionTests(unittest.TestCase):
         empty = WeatherData({}, [], [], "C")
         with self.assertLogs("hourly_graph_renderer", "WARNING"):
             self.assertIsNone(HourlyGraphRenderer(empty, self.graph_cfg, self.config, "meteomatics", PROJECT_ROOT).render(300, 200))
+
+
+
+class CrossAxesLayeringTests(unittest.TestCase):
+    """Series on different twinx() axes must still layer by their configured zorder (pixel-level regression)."""
+    COLORS = {"rain": (0, 0, 255), "band": (0, 255, 0), "wind": (255, 0, 0), "arrows": (255, 0, 255), "legend": (255, 255, 0)}
+
+    def setUp(self):
+        fake = FakeProvider(start=1_700_000_000)
+        with open(os.path.join(PROJECT_ROOT, "config", "config.yaml")) as f:
+            self.config = yaml.safe_load(f)
+        self.base_cfg = self.config["graph_24h_forecast_config"]
+        self.data = WeatherData(fake.current, fake.hourly, fake.daily, "C", graph_config=self.base_cfg, lat=51.5, lon=-0.1)
+        patcher = mock.patch.object(render_common, "download_and_cache_icon", return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    @classmethod
+    def counts(cls, img):
+        pixels = np.asarray(img.convert("RGBA")).astype(int)
+        opaque = pixels[..., 3] > 200
+        return {name: int(((np.abs(pixels[..., :3] - rgb).max(axis=-1) < 40) & opaque).sum())
+                for name, rgb in cls.COLORS.items()}
+
+    def graph_cfg(self, rain_zorder=None, rain_first=True, rain_axis="left_hidden", wind_axis="left_hidden",
+                  parts=("rain", "wind"), **overrides):
+        # rain's manual range is tiny, so its opaque fill covers almost the whole plot area
+        rain = {"parameter": "rain", "axis": rain_axis, "plot_type": "fill_between", "color": "#0000FF", "alpha": 1.0,
+                "scale_type": "manual_range", "y_axis_min": 0, "y_axis_max": 0.3}
+        if rain_zorder is not None:
+            rain["zorder"] = rain_zorder
+        wind_range = {"scale_type": "manual_range", "y_axis_min": 0, "y_axis_max": 10}
+        wind = [dict(wind_range, parameter="wind_speed", axis=wind_axis, color="#FF0000", linewidth=4),
+                dict(wind_range, parameter="wind_gust", axis=wind_axis, color="#00FFFF", linewidth=1, linked_to="wind_speed"),
+                {"plot_type": "fill_between_two_series", "series1_param_name": "wind_speed",
+                 "series2_param_name": "wind_gust", "color": "#00FF00", "alpha": 1.0, "zorder": 1.8}]
+        series = [rain] if "rain" in parts else []
+        if "wind" in parts:
+            series = series + wind if rain_first else wind + series
+        cfg = dict(self.base_cfg, series=series, day_night_highlight={"enabled": False}, show_x_grid=False,
+                   show_y_grid_left=False, show_y_grid_right=False, legend={"standard_legend": {"enabled": False}},
+                   wind_arrows={"enabled": "wind" in parts, "parameter_speed": "wind_speed",
+                                "parameter_degrees": "wind_deg", "color": "#FF00FF", "size": 14})
+        cfg.update(overrides)
+        return cfg
+
+    def renderer(self, cfg):
+        return HourlyGraphRenderer(self.data, cfg, self.config, "meteomatics", PROJECT_ROOT)
+
+    def render_counts(self, **kwargs):
+        return self.counts(self.renderer(self.graph_cfg(**kwargs)).render(500, 260))
+
+    def test_rain_zorder_layers_across_axes(self):
+        rain_solo = self.render_counts(parts=("rain",))["rain"]
+        wind_solo = self.render_counts(parts=("wind",))
+        layouts = [dict(), dict(rain_axis="right_hidden"), dict(rain_first=False), dict(wind_axis="right_hidden")]
+        for layout in layouts:
+            with self.subTest(layout=layout):
+                front = self.render_counts(rain_zorder=3.0, **layout)
+                behind = self.render_counts(rain_zorder=1.5, **layout)
+                default = self.render_counts(**layout)
+                # zorder 3.0: rain is fully visible, covering band, wind line and arrows
+                self.assertGreater(front["rain"], rain_solo * 0.99)
+                self.assertLess(front["band"], wind_solo["band"] * 0.3)
+                self.assertLess(front["wind"], wind_solo["wind"] * 0.3)
+                self.assertLess(front["arrows"], wind_solo["arrows"] * 0.6)
+                # zorder 1.5: band, wind line and arrows are drawn over rain
+                self.assertGreater(behind["band"], wind_solo["band"] * 0.99)
+                self.assertGreater(behind["wind"], wind_solo["wind"] * 0.95)
+                self.assertGreater(behind["arrows"], wind_solo["arrows"] * 0.95)
+                self.assertLess(behind["rain"], rain_solo * 0.8)
+                # defaults: band 1.8 < rain 1.9 < wind line 2.0
+                self.assertLess(default["band"], wind_solo["band"] * 0.3)
+                self.assertGreater(default["wind"], wind_solo["wind"] * 0.95)
+                self.assertGreater(default["arrows"], wind_solo["arrows"] * 0.95)
+                self.assertLess(default["rain"], rain_solo * 0.95)
+
+    def test_wind_arrows_follow_speed_series_zorder(self):
+        renderer = self.renderer(self.graph_cfg(parts=("wind",)))
+        renderer.render(500, 260)
+        arrows = [line for line in renderer.ax_plot.lines if line.get_marker() not in (None, "None", "")]
+        self.assertTrue(arrows)
+        self.assertTrue(all(line.get_zorder() == 2.0 for line in arrows))
+        cfg = self.graph_cfg(parts=("wind",))
+        cfg["series"][0]["zorder"] = 3.7  # custom zorder on wind_speed propagates to arrows
+        renderer = self.renderer(cfg)
+        renderer.render(500, 260)
+        self.assertTrue(all(line.get_zorder() == 3.7 for line in renderer.ax_plot.lines
+                            if line.get_marker() not in (None, "None", "")))
+        cfg["wind_arrows"] = dict(cfg["wind_arrows"], zorder=4.5)  # explicit wind_arrows.zorder overrides series zorder
+        renderer = self.renderer(cfg)
+        renderer.render(500, 260)
+        self.assertTrue(all(line.get_zorder() == 4.5 for line in renderer.ax_plot.lines
+                            if line.get_marker() not in (None, "None", "")))
+
+    def test_equal_zorder_preserves_left_then_right_tie_order_and_handles_null(self):
+        cfg = self.graph_cfg(parts=(), wind_arrows={"enabled": False})
+        cfg["series"] = [
+            {"parameter": "wind_speed", "axis": "left_hidden", "color": "#00FF00", "linewidth": 3, "zorder": None, "alpha": None},
+            {"parameter": "wind_gust", "axis": "left_hidden", "color": "#0000FF", "linewidth": 3, "zorder": 2.0},
+            {"parameter": "temp", "axis": "right_hidden", "color": "#FF0000", "linewidth": 3, "zorder": 2.0},
+        ]
+        renderer = self.renderer(cfg)
+        renderer.render(500, 260)
+        self.assertEqual([line.get_label() for line in renderer.ax_plot.lines], ["wind_speed", "wind_gust", "temp"])
+
+    def test_weather_symbols_render_above_twinx_series(self):
+        icon = Image.new("RGBA", (40, 40), (255, 0, 255, 255))
+        cfg = self.graph_cfg(parts=("rain",), wind_arrows={"enabled": False})
+        temp = {"parameter": "temp", "axis": "left_hidden", "color": "#000000", "linewidth": 1,
+                "weather_symbols": {"enabled": True, "icon_size_pixels": 20, "time_interval_hours": 6}}
+        rain = dict(cfg["series"][0], axis="right_hidden")
+        with mock.patch.object(hourly_graph_renderer, "load_icon", return_value=icon):
+            renderer = self.renderer(dict(cfg, series=[temp, rain]))
+            img = renderer.render(500, 260)  # legend disabled, so tight_layout() runs with the icons present
+        self.assertGreater(self.counts(img)["arrows"], 200)
+        boxes = [a for a in renderer.ax_plot.artists if a.get_zorder() == 10]
+        self.assertTrue(boxes)
+        plot_box = renderer.ax_plot.bbox
+        for box in boxes:
+            extent = box.get_window_extent()
+            self.assertTrue(plot_box.x0 - 1 <= (extent.x0 + extent.x1) / 2 <= plot_box.x1 + 1)
+
+    def test_in_graph_legend_renders_above_twinx_series(self):
+        cfg = self.graph_cfg(parts=("rain",), wind_arrows={"enabled": False})
+        temp = {"parameter": "temp", "axis": "left_hidden", "color": "#000000", "linewidth": 1, "legend_label": "T"}
+        rain = dict(cfg["series"][0], axis="right_hidden", legend_label="R")
+        cfg["legend"] = {"standard_legend": {"enabled": True, "position": "upper left", "frame_on": True, "frame_alpha": 1.0,
+                                             "frame_face_color": "#FFFF00", "frame_edge_color": "#FFFF00", "fontsize": 14}}
+        renderer = self.renderer(dict(cfg, series=[temp, rain]))
+        img = renderer.render(500, 260)
+        self.assertGreater(self.counts(img)["legend"], 2500)  # frame hidden under the twinx fill was ~750
+        legend = renderer.ax_plot.get_legend()
+        self.assertIsNotNone(legend)
+        self.assertEqual(legend.get_zorder(), 25)
+        self.assertEqual([t.get_text() for t in legend.get_texts()], ["T", "R"])
+        extent = legend.get_window_extent()
+        self.assertTrue(renderer.ax_plot.bbox.contains((extent.x0 + extent.x1) / 2, (extent.y0 + extent.y1) / 2))
 
 
 if __name__ == "__main__":

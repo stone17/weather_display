@@ -48,6 +48,15 @@ def series_link(cfg):
     return None if link in NO_LINK_VALUES else link
 
 
+def _or_default(value, default):
+    return default if value is None else value
+
+
+def series_zorder(cfg):
+    """Effective z-order of a series (filled areas default to 1.9, lines to 2.0)."""
+    return _or_default(cfg.get('zorder'), 1.9 if cfg.get('plot_type') == 'fill_between' else 2.0)
+
+
 def auto_padded_limits(data_min, data_max, pad_percent, tick_bins):
     """Axis limits padded by `pad_percent` whose `tick_bins` ticks land on .0/.5 values."""
     intervals = max(1, tick_bins - 1)
@@ -107,6 +116,7 @@ class HourlyGraphRenderer:
         self.fig = None
         self.ax_left = None
         self.ax_right = None
+        self.ax_plot = None  # transparent foreground axes holding every series artist (cross-axes z-order)
         self.series = {'left': [], 'right': []}
         self.band_fills = []
         self.by_param = {}
@@ -141,8 +151,10 @@ class HourlyGraphRenderer:
         local_tz = self._setup_x_axis(min(all_times), max(all_times), all_times[0].tzinfo)
         self._draw_grids()
         self._draw_day_night(min(all_times), max(all_times))
-        legend_shown = self._draw_legends()
         self._draw_wind_arrows(local_tz)
+        legend_items = self._legend_items()  # before artists move, so entries keep series order
+        self._consolidate_plot_artists()
+        legend_shown = self._draw_legends(legend_items)
         if not legend_shown:
             self.fig.tight_layout(pad=0.5)
         return self._to_image(width, height)
@@ -210,6 +222,41 @@ class HourlyGraphRenderer:
             offsets[side] += self.SPINE_OFFSET_STEP
         return ax
 
+    def _create_plot_axes(self):
+        """Transparent overlay above all scale axes: Matplotlib sorts artist z-order only within one Axes,
+        so series living on separate twinx() axes could never interleave by their configured zorder."""
+        ax = self.ax_left.twinx()
+        ax.set_zorder(1)
+        ax.patch.set_visible(False)
+        ax.set_yticks([])
+        ax.tick_params(axis='y', length=0)
+        ax.set_autoscale_on(False)  # artists keep their scale axes' transforms; never rescale the shared x-axis
+        return ax
+
+    def _scale_axes(self):
+        unique = []
+        for ax in [info['ax'] for info in self.plotted] + [self.ax_left, self.ax_right]:
+            if ax is not None and ax not in unique:
+                unique.append(ax)
+        return unique
+
+    def _consolidate_plot_artists(self):
+        """Moves series lines, fills and icons from their scale axes onto `ax_plot` (night shading patches stay
+        behind the grid on `ax_left`). Each artist keeps its original transform, so data scaling is unchanged."""
+        self.ax_plot = self._create_plot_axes()
+        adders = (('lines', self.ax_plot.add_line),
+                  ('collections', lambda a: self.ax_plot.add_collection(a, autolim=False)),
+                  ('artists', self.ax_plot.add_artist))
+        for scale_ax in self._scale_axes():
+            for kind, add in adders:
+                for artist in list(getattr(scale_ax, kind)):
+                    clip_on = artist.get_clip_on()
+                    artist.remove()
+                    add(artist)
+                    artist.set_clip_on(clip_on)
+                    if clip_on:
+                        artist.set_clip_box(self.ax_plot.bbox)
+
     def _render_axis_group(self, side):
         offsets = {'left': 0, 'right': 0}
         y_label_weight = self.cfg.get('y_axis_label_font_weight', 'normal')
@@ -257,8 +304,8 @@ class HourlyGraphRenderer:
         linewidth = cfg.get('linewidth', 1.5)
         line_style = cfg.get('line_style', 'solid')
         is_fill = cfg.get('plot_type') == 'fill_between'
-        zorder = cfg.get('zorder', 1.9 if is_fill else 2.0)
-        alpha = cfg.get('alpha', 0.3 if is_fill else 1.0)
+        zorder = series_zorder(cfg)
+        alpha = _or_default(cfg.get('alpha'), 0.3 if is_fill else 1.0)
         if cfg.get('color_negative') and not is_fill:
             plot_dual_color_line(ax, times, values, color, cfg['color_negative'], linestyle=line_style,
                                  linewidth=linewidth, zorder=zorder, alpha=alpha)
@@ -292,8 +339,8 @@ class HourlyGraphRenderer:
                 continue
             map1, map2 = dict(zip(first['times'], first['values'])), dict(zip(second['times'], second['values']))
             first['axis'].fill_between(common, [map1[t] for t in common], [map2[t] for t in common],
-                                       color=fill.get('color', 'gray'), alpha=fill.get('alpha', 0.3),
-                                       zorder=fill.get('zorder', 1.8), interpolate=True)
+                                       color=fill.get('color', 'gray'), alpha=_or_default(fill.get('alpha'), 0.3),
+                                       zorder=_or_default(fill.get('zorder'), 1.8), interpolate=True)
 
     def _setup_x_axis(self, min_time, max_time, local_tz):
         ax = self.ax_left
@@ -326,7 +373,15 @@ class HourlyGraphRenderer:
             self.ax_left.axvspan(start, end, color=dn.get('color', 'lightgrey'), alpha=dn.get('alpha', 0.3), zorder=0.5, lw=0)
 
     # --- legends ---
-    def _draw_legends(self):
+    def _legend_items(self):
+        handles, labels = [], []
+        for info in self.plotted:
+            h, l = info['ax'].get_legend_handles_labels()
+            handles.extend(h)
+            labels.extend(l)
+        return handles, labels
+
+    def _draw_legends(self, legend_items):
         """Peak value callouts take precedence over the standard legend. Returns True if layout was adjusted."""
         legend_cfg = self.cfg.get('legend', {}) or {}
         peak_cfg = legend_cfg.get('peak_value_display', {}) or {}
@@ -335,7 +390,7 @@ class HourlyGraphRenderer:
             self._draw_peak_legend(peak_cfg)
             return True
         if std_cfg.get('enabled', True):
-            return self._draw_standard_legend(std_cfg)
+            return self._draw_standard_legend(std_cfg, *legend_items)
         return False
 
     def _draw_peak_legend(self, peak_cfg):
@@ -374,15 +429,10 @@ class HourlyGraphRenderer:
                 fig_xy = self.fig.transFigure.inverted().transform(self.ax_left.transAxes.transform((anchor_x, y_pos)))
                 self.fig.text(fig_xy[0], fig_xy[1], text, transform=self.fig.transFigure, **style)
             else:
-                self.ax_left.text(anchor_x, y_pos, text, transform=self.ax_left.transAxes, **style)
+                self.ax_plot.text(anchor_x, y_pos, text, transform=self.ax_plot.transAxes, **style)
             y_pos -= y_step
 
-    def _draw_standard_legend(self, std_cfg):
-        handles, labels = [], []
-        for info in self.plotted:
-            h, l = info['ax'].get_legend_handles_labels()
-            handles.extend(h)
-            labels.extend(l)
+    def _draw_standard_legend(self, std_cfg, handles, labels):
         if not handles:
             return False
         options = dict(ncol=std_cfg.get('columns', len(handles)), fontsize=std_cfg.get('fontsize', self.tick_label_size),
@@ -395,7 +445,7 @@ class HourlyGraphRenderer:
             legend = self.fig.legend(handles, labels, loc='lower center', bbox_to_anchor=(0.5, 0.95), **options)
             self.fig.subplots_adjust(top=0.8)
         else:
-            legend = self.ax_left.legend(handles, labels, loc=position, **options)
+            legend = self.ax_plot.legend(handles, labels, loc=position, **options)
         legend.set_zorder(25)
         if std_cfg.get('frame_on', False) and legend.get_frame() is not None:
             frame = legend.get_frame()
@@ -410,9 +460,11 @@ class HourlyGraphRenderer:
         if not wind_cfg.get('enabled', False):
             return
         speed_key, deg_key = wind_cfg.get('parameter_speed', 'wind_speed'), wind_cfg.get('parameter_degrees', 'wind_deg')
-        arrow_ax = next((i['ax'] for i in self.plotted if i['parameter'] == speed_key), None)
-        if not arrow_ax:
+        speed_info = next((i for i in self.plotted if i['parameter'] == speed_key), None)
+        if not speed_info:
             return
+        arrow_ax, speed_cfg = speed_info['ax'], speed_info['config']
+        arrow_zorder = _or_default(wind_cfg.get('zorder'), series_zorder(speed_cfg))
         by_time = {h['dt']: h for h in self.hourly if h.get('dt')}
         if not by_time:
             return
@@ -425,7 +477,7 @@ class HourlyGraphRenderer:
                 continue
             marker = arrow.transformed(Affine2D().rotate_deg((270 - degrees + 360) % 360))
             arrow_ax.plot(match, speed, marker=marker, linestyle='None', markersize=wind_cfg.get('size', 12),
-                          color=wind_cfg.get('color', 'black'), clip_on=False)
+                          color=wind_cfg.get('color', 'black'), clip_on=False, zorder=arrow_zorder)
 
     def _plot_weather_symbols(self, ax, times, values, symbol_cfg):
         graph_icons = (self.app_config.get('icon_configs') or DEFAULT_ICON_DISPLAY_CONFIGS).get(
@@ -434,6 +486,7 @@ class HourlyGraphRenderer:
         size_px = int(symbol_cfg.get('icon_size_pixels', 20) * scale)
         offset_px = symbol_cfg.get('vertical_offset_pixels', 10)
         step = max(1, int(symbol_cfg.get('time_interval_hours', 3)))
+        zorder = _or_default(symbol_cfg.get('zorder'), 10)
         value_at = dict(zip(times, values))
         for idx, hour in enumerate(self.hourly):
             if idx % step != 0 or value_at.get(hour['dt']) is None:
@@ -442,9 +495,10 @@ class HourlyGraphRenderer:
             if icon is None:
                 continue
             zoom = size_px / icon.size[0] if icon.size[0] else 1.0
-            ax.add_artist(AnnotationBbox(OffsetImage(icon, zoom=zoom), (hour['dt'], value_at[hour['dt']]),
-                                         xybox=(0., offset_px), xycoords='data', boxcoords="offset points",
-                                         frameon=False, pad=0, zorder=10))
+            # numeric x: with a Transform as xycoords Matplotlib does not convert datetimes (tight_layout would fail)
+            ax.add_artist(AnnotationBbox(OffsetImage(icon, zoom=zoom), (mdates.date2num(hour['dt']), value_at[hour['dt']]),
+                                         xybox=(0., offset_px), xycoords=ax.transData, boxcoords="offset points",
+                                         frameon=False, pad=0, zorder=zorder))
 
     def _to_image(self, width, height):
         buf = io.BytesIO()
